@@ -285,6 +285,57 @@ input:focus, .select-input:focus { border-color: var(--accent); box-shadow: 0 0 
 .progress-track { flex: 1; height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
 .progress-fill { height: 100%; width: 0%; background: var(--accent); transition: width 0.15s; }
 
+/* Tiroir inférieur SFTP (Transferts / Console SSH / Journal SFTP) */
+.bottom-drawer {
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+}
+.drawer-tabs {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 5px 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.dtab {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dtab.active {
+  background: var(--accent-glow);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.drawer-body { height: 170px; display: flex; flex-direction: column; background: var(--bg); }
+.drawer-body.collapsed { height: 0; overflow: hidden; }
+.dpane { display: none; flex: 1; flex-direction: column; overflow: hidden; }
+.dpane.active { display: flex; }
+.transfers-list { flex: 1; overflow-y: auto; padding: 6px 10px; display: flex; flex-direction: column; gap: 6px; }
+.transfer-item {
+  display: grid; grid-template-columns: 1fr 180px 90px; align-items: center; gap: 12px;
+  padding: 6px 10px; border-radius: 7px; background: var(--surface-2); font-size: 12px;
+}
+.drawer-log {
+  flex: 1; overflow-y: auto; padding: 8px 12px; margin: 0;
+  font-family: Consolas, "Cascadia Code", monospace; font-size: 11.5px; line-height: 1.45;
+  color: var(--text); user-select: text; white-space: pre-wrap;
+}
+.quick-ssh-bar {
+  display: flex; align-items: center; gap: 8px; padding: 5px 10px;
+  background: var(--surface); border-top: 1px solid var(--border);
+}
+.prompt-dollar { color: var(--accent); font-family: Consolas, monospace; font-weight: 800; }
+.quick-ssh-bar input { font-family: Consolas, monospace; font-size: 12px; padding: 5px 8px; }
+
 /* Terminal + Snippets */
 .terminal-split { display: grid; grid-template-columns: 1fr 240px; flex: 1; overflow: hidden; }
 .terminal-wrap { flex: 1; background: var(--bg); padding: 10px; overflow: hidden; }

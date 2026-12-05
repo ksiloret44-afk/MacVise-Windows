@@ -46,6 +46,10 @@ class SSHManager {
     return this.protocol === 'ftp' || this.protocol === 'ftps';
   }
 
+  log(tag, message) {
+    this.emit('log:entry', { tag, message, time: new Date().toLocaleTimeString('fr-FR', { hour12: false }) });
+  }
+
   _buildConnectConfig(host, port, username, authMethod, keyPath, secret, otpCode) {
     const hostKeyId = `${host}:${port}`;
     const cfg = {
@@ -112,6 +116,8 @@ class SSHManager {
     this.protocol = proto;
 
     if (proto === 'ftp' || proto === 'ftps') {
+      const label = proto === 'ftps' ? 'FTPS (TLS)' : 'FTP';
+      this.log(label, `Connexion à ${profileInput.username}@${profileInput.host}:${profileInput.port || 21}…`);
       const client = new ftp.Client(20000);
       await client.access({
         host: profileInput.host.trim(),
@@ -132,8 +138,11 @@ class SSHManager {
       };
       let homePath = '/';
       try { homePath = await client.pwd() || '/'; } catch {}
+      this.log(label, `Connecté ! Dossier initial : ${homePath}`);
       return { profile: this.activeProfile, homePath };
     }
+
+    this.log('SSH', `Connexion à ${profileInput.username}@${profileInput.host}:${profileInput.port || 22}…`);
 
     const cfg = this._buildConnectConfig(
       profileInput.host,
@@ -207,11 +216,13 @@ class SSHManager {
     } catch {}
 
     this._startChatPolling();
+    this.log('SSH', `Connecté ! Dossier initial : ${homePath}`);
 
     return { profile: this.activeProfile, homePath };
   }
 
   async disconnect() {
+    this.log('SSH', 'Déconnecté.');
     if (this.conn) {
       try {
         const settings = this.store.getSettings();

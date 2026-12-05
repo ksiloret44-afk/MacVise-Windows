@@ -46,9 +46,11 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
           name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
           body: |
-            ### Nouveautés
-            - Prise en charge complète des protocoles **FTPS (FTP sécurisé TLS)** et **FTP classique (port 21)** en plus de **SSH / SFTP (port 22)**, avec sélecteur de protocole intégré dans les profils serveur.
-            - Navigation, transferts de fichiers/dossiers, création de dossiers, renommage et suppression compatibles FTP/FTPS avec maintien de la protection anti-Path Traversal.
+            ### Nouveautés & Parité macOS
+            - Ajout du **tiroir inférieur à 3 onglets** sous l'Explorateur SFTP/FTP, identique à la version macOS :
+              - **Transferts** : suivi en direct de tous les uploads/downloads avec barres de progression et statut.
+              - **Console SSH rapide** : exécution immédiate de commandes dans le dossier distant courant sans quitter l'explorateur.
+              - **Journal SFTP** : historique horodaté en temps réel des connexions SSH/SFTP/FTPS/FTP, transferts et sauvegardes automatiques.
 
             ---
             - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`

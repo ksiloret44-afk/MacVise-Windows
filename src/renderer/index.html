@@ -226,6 +226,39 @@
         <span id="transferText">Transfert…</span>
         <div class="progress-track"><div id="transferFill" class="progress-fill"></div></div>
       </div>
+
+      <!-- Tiroir inférieur identique à macOS : Transferts / Console SSH / Journal SFTP -->
+      <div class="bottom-drawer" id="bottomDrawer">
+        <div class="drawer-tabs">
+          <div style="display:flex;gap:4px">
+            <button class="dtab active" data-dtab="transfers">↕ Transferts (<span id="transferCount">0</span>)</button>
+            <button class="dtab" data-dtab="quickssh">&gt;_ Console SSH</button>
+            <button class="dtab" data-dtab="logs">📄 Journal SFTP</button>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button id="btnClearDrawer" class="mini-btn">Effacer</button>
+            <button id="btnToggleDrawer" class="mini-btn" title="Réduire / Agrandir">▾</button>
+          </div>
+        </div>
+        <div class="drawer-body" id="drawerBody">
+          <div id="dpane-transfers" class="dpane active">
+            <div id="transfersList" class="transfers-list">
+              <div class="muted" style="padding:8px">Aucun transfert en cours ou terminé.</div>
+            </div>
+          </div>
+          <div id="dpane-quickssh" class="dpane">
+            <pre id="quickSshOut" class="drawer-log">[MacVise Console] Prêt. Entrez une commande ci-dessous pour l'exécuter sur le serveur.</pre>
+            <div class="quick-ssh-bar">
+              <span class="prompt-dollar">$</span>
+              <input id="quickSshInput" type="text" placeholder="Exécuter une commande SSH dans le dossier courant (ex: ls -la, df -h)…" />
+              <button id="btnQuickSshRun" class="mini-btn accent">Exécuter</button>
+            </div>
+          </div>
+          <div id="dpane-logs" class="dpane">
+            <pre id="sftpLogOut" class="drawer-log">[MacVise] Journal SFTP/FTP prêt.</pre>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Onglet Console SSH + Snippets -->

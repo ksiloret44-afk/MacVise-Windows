@@ -918,11 +918,91 @@
     catch (err) { alert(err.message || String(err)); }
   });
 
+  // MARK: - Tiroir inférieur (Transferts / Console SSH / Journal SFTP)
+  let activeDrawerTab = 'transfers';
+  const transfersMap = new Map();
+
+  function appendLog(tag, message) {
+    const out = $('sftpLogOut');
+    if (!out) return;
+    const t = new Date().toLocaleTimeString('fr-FR', { hour12: false });
+    out.textContent += `\n[${t}] [${tag}] ${message}`;
+    out.scrollTop = out.scrollHeight;
+  }
+
+  function renderTransfers() {
+    const list = Array.from(transfersMap.values()).reverse();
+    $('transferCount').textContent = String(list.length);
+    const box = $('transfersList');
+    if (!list.length) {
+      box.innerHTML = '<div class="muted" style="padding:8px">Aucun transfert en cours ou terminé.</div>';
+      return;
+    }
+    box.innerHTML = '';
+    for (const tr of list) {
+      const row = document.createElement('div');
+      row.className = 'transfer-item';
+      row.innerHTML = `
+        <span>${tr.direction === 'up' ? '⬆️' : '⬇️'} ${escapeHtml(tr.name)}</span>
+        <div class="progress-track"><div class="progress-fill" style="width:${tr.pct}%"></div></div>
+        <span class="right">${tr.done ? '✅ Terminé' : `${tr.pct}%`}</span>
+      `;
+      box.appendChild(row);
+    }
+  }
+
+  document.querySelectorAll('.dtab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeDrawerTab = btn.dataset.dtab;
+      document.querySelectorAll('.dtab').forEach(b => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.dpane').forEach(p => p.classList.toggle('active', p.id === `dpane-${activeDrawerTab}`));
+      $('drawerBody').classList.remove('collapsed');
+      $('btnToggleDrawer').textContent = '▾';
+    });
+  });
+
+  $('btnToggleDrawer').addEventListener('click', () => {
+    const collapsed = $('drawerBody').classList.toggle('collapsed');
+    $('btnToggleDrawer').textContent = collapsed ? '▴' : '▾';
+  });
+
+  $('btnClearDrawer').addEventListener('click', () => {
+    if (activeDrawerTab === 'transfers') { transfersMap.clear(); renderTransfers(); }
+    else if (activeDrawerTab === 'quickssh') { $('quickSshOut').textContent = '[MacVise Console] Effacé.'; }
+    else { $('sftpLogOut').textContent = '[MacVise] Journal effacé.'; }
+  });
+
+  async function runQuickSsh() {
+    const cmd = $('quickSshInput').value.trim();
+    if (!cmd) return;
+    $('quickSshInput').value = '';
+    const out = $('quickSshOut');
+    out.textContent += `\n$ ${cmd}`;
+    try {
+      const res = await api.execQuick(remotePath, cmd);
+      if (res.stdout) out.textContent += `\n${res.stdout.trimEnd()}`;
+      if (res.stderr) out.textContent += `\n${res.stderr.trimEnd()}`;
+    } catch (err) {
+      out.textContent += `\n⚠️ ${err.message || err}`;
+    }
+    out.scrollTop = out.scrollHeight;
+  }
+  $('btnQuickSshRun').addEventListener('click', runQuickSsh);
+  $('quickSshInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runQuickSsh(); });
+
   // MARK: - Événements temps réel
   api.on('term:data', (data) => { if (term) term.write(data); });
   api.on('ssh:disconnected', onDisconnected);
-  api.on('ssh:error', (msg) => alert(msg));
-  api.on('transfer:progress', ({ name, direction, pct, done }) => {
+  api.on('ssh:error', (msg) => { appendLog('Erreur', msg); alert(msg); });
+  api.on('log:entry', ({ tag, message }) => appendLog(tag, message));
+  api.on('transfer:progress', ({ id, name, direction, pct, done }) => {
+    const key = id || `${direction}_${name}`;
+    const prev = transfersMap.get(key);
+    transfersMap.set(key, { id: key, name, direction, pct, done: Boolean(done) });
+    renderTransfers();
+    if (done && (!prev || !prev.done)) {
+      appendLog('Transfert', `✅ Terminé (${direction === 'up' ? 'Upload' : 'Download'}) : ${name}`);
+    }
     $('transferBar').classList.remove('hidden');
     $('transferText').textContent = `${direction === 'up' ? '⬆️ Envoi' : '⬇️ Téléchargement'} : ${name} (${pct}%)`;
     $('transferFill').style.width = `${pct}%`;

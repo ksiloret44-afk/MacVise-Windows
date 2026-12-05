@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('macvise', {
   previewRemote: (remotePath) => ipcRenderer.invoke('sftp:preview', remotePath),
   editRemote: (remotePath) => ipcRenderer.invoke('sftp:edit', remotePath),
   syncFolders: (opts) => ipcRenderer.invoke('sftp:sync', opts),
+  execQuick: (cwd, command) => ipcRenderer.invoke('ssh:execQuick', { cwd, command }),
 
   openShell: (cols, rows) => ipcRenderer.invoke('term:open', { cols, rows }),
   writeShell: (data) => ipcRenderer.send('term:write', data),
@@ -42,7 +43,7 @@ contextBridge.exposeInMainWorld('macvise', {
   createRoom: (payload) => ipcRenderer.invoke('chat:createRoom', payload),
 
   on: (channel, handler) => {
-    const allowed = ['term:data', 'chat:update', 'transfer:progress', 'ssh:disconnected', 'ssh:error', 'edit:saved', 'update:progress'];
+    const allowed = ['term:data', 'chat:update', 'transfer:progress', 'ssh:disconnected', 'ssh:error', 'edit:saved', 'update:progress', 'log:entry'];
     if (!allowed.includes(channel)) return () => {};
     const listener = (_event, data) => handler(data);
     ipcRenderer.on(channel, listener);

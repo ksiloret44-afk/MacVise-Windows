@@ -185,6 +185,10 @@ function registerIPC() {
   ipcMain.handle('sftp:preview', (_e, remotePath) => ssh.readRemotePreview(remotePath));
   ipcMain.handle('sftp:edit', (_e, remotePath) => ssh.editRemoteFile(remotePath));
   ipcMain.handle('sftp:sync', (_e, opts) => ssh.syncFolders(opts));
+  ipcMain.handle('ssh:execQuick', (_e, { cwd, command }) => {
+    const safeCwd = String(cwd || '/').replace(/'/g, "'\\''");
+    return ssh.execCommand(`cd '${safeCwd}' && ${command}`);
+  });
 
   ipcMain.handle('term:open', (_e, { cols, rows }) => ssh.openShell(cols, rows));
   ipcMain.on('term:write', (_e, data) => ssh.writeShell(data));
