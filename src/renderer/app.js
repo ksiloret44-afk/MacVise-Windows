@@ -104,6 +104,32 @@
   applyThemeAndAppearance();
   $('chatNickInput').value = settings.chatNickname || '';
 
+  function applyLanguage() {
+    const dict = (window.MACVISE_I18N && window.MACVISE_I18N[settings.language]) || window.MACVISE_I18N.fr;
+    $('profileSearch').placeholder = dict.searchPlaceholder;
+    $('btnOpenWizard').textContent = dict.wizard;
+    $('btnOpenSettingsLogin').textContent = dict.settings;
+    $('btnCheckUpdateLogin').textContent = dict.updates;
+    $('btnConnect').textContent = dict.connect;
+    $('btnSaveProfile').textContent = dict.save;
+    $('btnDisconnect').textContent = dict.disconnect;
+    $('btnOpenSync').textContent = dict.syncBtn;
+    $('btnUpload').textContent = dict.upload;
+    $('btnDownload').textContent = dict.download;
+    $('btnRemotePreview').textContent = dict.preview;
+    $('btnRemoteEdit').textContent = dict.edit;
+    $('btnRemoteMkdir').textContent = dict.newFolder;
+    $('btnRemoteRename').textContent = dict.rename;
+    $('btnRemoteDelete').textContent = dict.del;
+    const tSftp = document.querySelector('.tab-btn[data-tab="sftp"]');
+    const tTerm = document.querySelector('.tab-btn[data-tab="terminal"]');
+    const tTun = document.querySelector('.tab-btn[data-tab="tunnels"]');
+    if (tSftp) tSftp.textContent = dict.tabSftp;
+    if (tTerm) tTerm.textContent = dict.tabTerm;
+    if (tTun) tTun.textContent = dict.tabTunnels;
+  }
+  applyLanguage();
+
   // MARK: - Assistant de premier lancement (3 étapes)
   function openWizard() {
     wizStep = 0;
@@ -187,6 +213,9 @@
     $('setLang').value = settings.language || 'fr';
     $('setAppearance').value = settings.appearance || 'dark';
     $('setNick').value = settings.chatNickname || '';
+    $('setConcurrency').value = String(settings.concurrency || 2);
+    $('setConflict').value = settings.conflictPolicy || 'overwrite';
+    $('setAutoUpdate').checked = settings.autoUpdateEnabled !== false;
     renderThemeCards($('settingsThemeCards'));
     updateSettingsVersionLabel();
     $('settingsModal').classList.remove('hidden');
@@ -197,7 +226,13 @@
   $('btnCloseSettings').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
   $('btnSettingsDone').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
 
-  $('setLang').addEventListener('change', async (e) => { settings = await api.saveSettings({ language: e.target.value }); });
+  $('setLang').addEventListener('change', async (e) => {
+    settings = await api.saveSettings({ language: e.target.value });
+    applyLanguage();
+  });
+  $('setConcurrency').addEventListener('change', async (e) => { settings = await api.saveSettings({ concurrency: Number(e.target.value) }); });
+  $('setConflict').addEventListener('change', async (e) => { settings = await api.saveSettings({ conflictPolicy: e.target.value }); });
+  $('setAutoUpdate').addEventListener('change', async (e) => { settings = await api.saveSettings({ autoUpdateEnabled: e.target.checked }); });
   $('setAppearance').addEventListener('change', async (e) => {
     settings = await api.saveSettings({ appearance: e.target.value });
     applyThemeAndAppearance();
@@ -218,18 +253,43 @@
     }
   });
 
-  async function runUpdateCheck() {
+  let pendingUpdate = null;
+
+  async function runUpdateCheck(silent = false) {
     const res = await api.checkUpdate();
     if (res.available && res.url) {
-      if (confirm(`Nouvelle version v${res.latest} disponible (actuelle : v${res.current}). Ouvrir le téléchargement ?`)) {
-        api.openExternal(res.url);
-      }
-    } else {
+      pendingUpdate = res;
+      $('updTitle').textContent = `Nouvelle version v${res.latest} disponible`;
+      $('updNotes').textContent = res.notes || `Mise à jour MacVise v${res.latest} disponible.`;
+      $('updProgressWrap').classList.add('hidden');
+      $('btnUpdInstall').disabled = false;
+      $('updateModal').classList.remove('hidden');
+    } else if (!silent) {
       alert(`MacVise v${res.current} est à jour.`);
     }
   }
-  $('btnCheckUpdateLogin').addEventListener('click', runUpdateCheck);
-  $('btnSettingsUpdate').addEventListener('click', runUpdateCheck);
+  $('btnCheckUpdateLogin').addEventListener('click', () => runUpdateCheck(false));
+  $('btnSettingsUpdate').addEventListener('click', () => runUpdateCheck(false));
+  $('btnCloseUpdate').addEventListener('click', () => $('updateModal').classList.add('hidden'));
+  $('btnUpdLater').addEventListener('click', () => $('updateModal').classList.add('hidden'));
+  $('btnUpdInstall').addEventListener('click', async () => {
+    if (!pendingUpdate) return;
+    $('btnUpdInstall').disabled = true;
+    $('updProgressWrap').classList.remove('hidden');
+    try {
+      await api.installUpdate(pendingUpdate);
+    } catch (err) {
+      alert(err.message || String(err));
+      $('btnUpdInstall').disabled = false;
+    }
+  });
+  api.on('update:progress', ({ pct }) => {
+    $('updProgressText').textContent = `Téléchargement sécurisé & vérification SHA-256… (${pct}%)`;
+    $('updProgressFill').style.width = `${pct}%`;
+  });
+  if (settings.autoUpdateEnabled !== false) {
+    setTimeout(() => runUpdateCheck(true), 2500);
+  }
 
   // MARK: - Profils SSH
   document.querySelectorAll('#colorDots .cdot').forEach(btn => {
@@ -281,7 +341,17 @@
       box.appendChild(el);
     }
   }
-  $('profileSearch').addEventListener('input', renderProfiles);
+  $('profileSearch').addEventListener('input', () => {
+    const val = ($('profileSearch').value || '').trim().toLowerCase();
+    if (val === 'snake' && window.launchSnakeSSH) {
+      $('profileSearch').value = '';
+      window.launchSnakeSSH();
+    } else if (val === 'matrix' && window.launchMatrixRain) {
+      $('profileSearch').value = '';
+      window.launchMatrixRain();
+    }
+    renderProfiles();
+  });
 
   function loadProfileIntoForm(p) {
     editingProfileId = p.id;
@@ -292,6 +362,8 @@
     $('fUser').value = p.username;
     $('fAuth').value = p.authMethod || 'password';
     $('fKeyPath').value = p.keyPath || '';
+    $('fJumpHost').value = p.jumpHost || '';
+    $('fOtp').value = '';
     $('fPassword').value = '';
     $('fPassword').placeholder = p.hasSavedPassword ? '•••••••• (enregistré)' : '••••••••';
     $('fRemember').checked = Boolean(p.rememberPassword);
@@ -309,6 +381,8 @@
     $('fUser').value = 'root';
     $('fAuth').value = 'password';
     $('fKeyPath').value = '';
+    $('fJumpHost').value = '';
+    $('fOtp').value = '';
     $('fPassword').value = '';
     $('fPassword').placeholder = '••••••••';
     $('fRemember').checked = true;
@@ -338,6 +412,8 @@
       username: $('fUser').value.trim(),
       authMethod: $('fAuth').value,
       keyPath: $('fKeyPath').value.trim(),
+      jumpHost: $('fJumpHost').value.trim(),
+      otpCode: $('fOtp').value.trim(),
       password: $('fPassword').value,
       rememberPassword: $('fRemember').checked,
       colorTag: selectedColorTag
@@ -519,19 +595,84 @@
   $('btnClosePreview').addEventListener('click', () => $('previewModal').classList.add('hidden'));
 
   $('btnUpload').addEventListener('click', async () => {
-    if (!selectedLocal || selectedLocal.isDir) return alert('Sélectionnez un fichier local à envoyer.');
-    const dest = (remotePath === '/' ? '' : remotePath.replace(/\/+$/, '')) + '/' + selectedLocal.name;
-    await api.uploadFile(selectedLocal.path, dest);
-    await refreshRemote();
+    if (!selectedLocal) return alert('Sélectionnez un fichier ou un dossier local à envoyer.');
+    try {
+      await api.uploadPath(selectedLocal.path, remotePath);
+      await refreshRemote();
+    } catch (err) { alert(err.message || String(err)); }
   });
 
   $('btnDownload').addEventListener('click', async () => {
-    if (!selectedRemote || selectedRemote.isDir) return alert('Sélectionnez un fichier distant à télécharger.');
-    const sep = localPath.includes('\\') ? '\\' : '/';
-    const dest = localPath.replace(/[\\/]+$/, '') + sep + selectedRemote.name;
-    await api.downloadFile(selectedRemote.path, dest);
-    await refreshLocal();
+    if (!selectedRemote) return alert('Sélectionnez un fichier ou un dossier distant à télécharger.');
+    try {
+      await api.downloadPath(selectedRemote.path, selectedRemote.isDir, localPath);
+      await refreshLocal();
+    } catch (err) { alert(err.message || String(err)); }
   });
+
+  // Glisser-déposer Windows -> Serveur distant (fichiers & dossiers)
+  const remoteDropZone = $('remoteFileList');
+  remoteDropZone.addEventListener('dragover', (e) => { e.preventDefault(); remoteDropZone.style.outline = '2px dashed var(--accent)'; });
+  remoteDropZone.addEventListener('dragleave', () => { remoteDropZone.style.outline = 'none'; });
+  remoteDropZone.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    remoteDropZone.style.outline = 'none';
+    const files = Array.from(e.dataTransfer.files || []);
+    for (const f of files) {
+      if (f.path) {
+        try { await api.uploadPath(f.path, remotePath); } catch (err) { alert(err.message || String(err)); }
+      }
+    }
+    await refreshRemote();
+  });
+
+  // Édition de fichier distant avec auto-upload
+  $('btnRemoteEdit').addEventListener('click', async () => {
+    if (!selectedRemote || selectedRemote.isDir) return alert('Sélectionnez un fichier distant à éditer.');
+    try {
+      await api.editRemote(selectedRemote.path);
+    } catch (err) { alert(err.message || String(err)); }
+  });
+  api.on('edit:saved', ({ name }) => {
+    $('transferBar').classList.remove('hidden');
+    $('transferText').textContent = `✅ Fichier « ${name} » sauvegardé et ré-uploadé automatiquement sur le serveur.`;
+    $('transferFill').style.width = '100%';
+    setTimeout(() => $('transferBar').classList.add('hidden'), 2600);
+    refreshRemote();
+  });
+
+  // Synchronisation Miroir de Dossiers
+  $('btnOpenSync').addEventListener('click', () => {
+    $('syncLocalDir').value = localPath;
+    $('syncRemoteDir').value = remotePath;
+    $('syncLog').textContent = 'Cliquez sur « Simuler » pour visualiser les différences avant synchronisation.';
+    $('syncModal').classList.remove('hidden');
+  });
+  $('btnCloseSync').addEventListener('click', () => $('syncModal').classList.add('hidden'));
+
+  async function runSync(dryRun) {
+    $('syncLog').textContent = dryRun ? 'Analyse des différences en cours…' : 'Synchronisation en cours…';
+    try {
+      const res = await api.syncFolders({
+        localDir: $('syncLocalDir').value.trim(),
+        remoteDir: $('syncRemoteDir').value.trim(),
+        direction: $('syncDirection').value,
+        deleteExtra: $('syncDeleteExtra').checked,
+        dryRun
+      });
+      if (!res.actions.length) {
+        $('syncLog').textContent = '✅ Les deux dossiers sont déjà parfaitement synchronisés.';
+      } else {
+        const lines = res.actions.map(a => `[${a.op.toUpperCase()}] ${a.rel}`);
+        $('syncLog').textContent = (dryRun ? `Simulation (${res.actions.length} opération(s)) :\n` : `✅ Synchronisation terminée (${res.completed} opération(s)) :\n`) + lines.join('\n');
+      }
+      if (!dryRun) await Promise.all([refreshLocal(), refreshRemote()]);
+    } catch (err) {
+      $('syncLog').textContent = `⚠️ Erreur : ${err.message || err}`;
+    }
+  }
+  $('btnSyncDryRun').addEventListener('click', () => runSync(true));
+  $('btnSyncExecute').addEventListener('click', () => runSync(false));
 
   $('btnRemoteMkdir').addEventListener('click', async () => {
     const name = prompt('Nom du nouveau dossier distant :');
@@ -625,10 +766,13 @@
     for (const t of list) {
       const card = document.createElement('div');
       card.className = 'tunnel-card';
+      const routeText = t.type === 'socks5'
+        ? `SOCKS5 Proxy sur 127.0.0.1:${t.localPort}`
+        : (t.type === 'remote' ? `Serveur:${t.remotePort} → 127.0.0.1:${t.localPort}` : `127.0.0.1:${t.localPort} → ${t.remoteHost}:${t.remotePort}`);
       card.innerHTML = `
         <div>
-          <strong>${escapeHtml(t.name || 'Tunnel')}</strong>
-          <div class="tunnel-route">127.0.0.1:${t.localPort} → ${escapeHtml(t.remoteHost)}:${t.remotePort}</div>
+          <strong>[${(t.type || 'local').toUpperCase()}] ${escapeHtml(t.name || 'Tunnel')}</strong>
+          <div class="tunnel-route">${escapeHtml(routeText)}</div>
         </div>
         <button class="btn-disconnect">Arrêter</button>
       `;
@@ -640,7 +784,8 @@
   $('btnAddTunnel').addEventListener('click', async () => {
     try {
       const list = await api.startTunnel({
-        name: $('tName').value.trim() || 'Tunnel local',
+        type: $('tType').value,
+        name: $('tName').value.trim() || 'Tunnel SSH',
         localPort: Number($('tLocalPort').value),
         remoteHost: $('tRemoteHost').value.trim() || '127.0.0.1',
         remotePort: Number($('tRemotePort').value)

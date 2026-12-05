@@ -54,6 +54,9 @@ class MacViseStore {
       applyThemeToWholeApp: true,
       secretThemesUnlocked: false,
       hasCompletedOnboarding: false,
+      autoUpdateEnabled: true,
+      concurrency: 2,
+      conflictPolicy: 'overwrite',
       chatNickname: os.userInfo().username || 'Utilisateur',
       clientId: crypto.randomBytes(6).toString('hex'),
       snippets: [
@@ -122,6 +125,7 @@ class MacViseStore {
       username: (profile.username || '').trim(),
       authMethod: profile.authMethod === 'key' ? 'key' : 'password',
       keyPath: (profile.keyPath || '').trim(),
+      jumpHost: (profile.jumpHost || '').trim(),
       rememberPassword: Boolean(profile.rememberPassword),
       encryptedPassword,
       colorTag: profile.colorTag || 'cyan'

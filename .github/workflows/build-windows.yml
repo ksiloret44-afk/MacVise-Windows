@@ -46,11 +46,12 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
           name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
           body: |
-            ### Interface & Parité macOS
-            - Refonte complète de l'interface Windows alignée sur **MacVise macOS** : barre d'onglets segmentée, écran de connexion avec recherche et pastilles de couleur, fenêtre Réglages complète et assistant de premier lancement en 3 étapes (Langue, Thème & Apparence, Serveurs).
-            - Intégration des 6 thèmes officiels MacVise (`Obsidian`, `Matrix`, `MacVise Classic`, `Solarized Dark` + 2 thèmes secrets déblocables dans les Réglages) et mode Sombre / Clair.
-            - Explorateur SFTP enrichi : colonnes Nom / Taille / Modifié, bouton fichiers cachés, renommage et **Aperçu rapide** des fichiers distants.
-            - Console SSH (`xterm.js`) synchronisée avec les couleurs du thème actif et panneau de **Commandes rapides (Snippets)** personnalisables.
+            ### Nouveautés & Parité complète macOS
+            - **Icône Windows native (`.ico`)** multi-résolutions (16×16 à 256×256) intégrée aux exécutables, raccourcis et barre des tâches.
+            - **SFTP avancé** : upload/download récursif de dossiers entiers, glisser-déposer depuis l'Explorateur Windows, transferts parallèles (1× à 4×), politiques de conflit (`Écraser`, `Reprendre`, `Ignorer`), **Édition de fichier distant** avec ré-upload automatique à la sauvegarde, et **Synchronisation miroir de dossiers** avec simulation (*Dry-Run*).
+            - **Tunnels complets** : ajout des tunnels distants (`-R`) et du **Proxy SOCKS5 (`-D`)** en plus des tunnels locaux (`-L`).
+            - **Authentification avancée** : prise en charge du **Bastion / Jump Host (`-J`)** et de l'authentification **2FA / OTP** (*keyboard-interactive*).
+            - **Internationalisation & Mise à jour** : traduction dynamique de l'interface (`FR / EN / ES / DE`) et mise à jour automatique sécurisée avec vérification `SHA256` obligatoire.
 
             ---
             - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`

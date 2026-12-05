@@ -5,6 +5,7 @@ const path = require('path');
 const net = require('net');
 const os = require('os');
 const crypto = require('crypto');
+const { shell } = require('electron');
 const { Client } = require('ssh2');
 const { validateProfile, isSafeFileName, slugifyRoomName } = require('./security');
 
@@ -22,10 +23,13 @@ class SSHManager {
     this.store = store;
     this.emit = emitToRenderer;
     this.conn = null;
+    this.jumpConn = null;
     this.sftp = null;
     this.shell = null;
     this.activeProfile = null;
     this.tunnels = new Map();
+    this.remoteForwardHandlers = new Map();
+    this.editWatchers = new Map();
     this.chatTimer = null;
     this.knownMsgIds = new Set();
     this.hasInitialChatLoad = false;
@@ -33,6 +37,57 @@ class SSHManager {
 
   isConnected() {
     return Boolean(this.conn && this.sftp);
+  }
+
+  _buildConnectConfig(host, port, username, authMethod, keyPath, secret, otpCode) {
+    const hostKeyId = `${host}:${port}`;
+    const cfg = {
+      host: host.trim(),
+      port: Number(port) || 22,
+      username: username.trim(),
+      readyTimeout: 20000,
+      keepaliveInterval: 15000,
+      tryKeyboard: true,
+      hostHash: 'sha256',
+      hostVerifier: (hashHex) => {
+        const saved = this.store.getKnownHost(hostKeyId);
+        if (!saved) {
+          this.store.saveKnownHost(hostKeyId, hashHex);
+          return true;
+        }
+        if (saved.fingerprint === hashHex) return true;
+        this.emit('ssh:error', `ALERTE SÉCURITÉ : La clé d'hôte de ${hostKeyId} a changé ! Connexion bloquée.`);
+        return false;
+      }
+    };
+    if (authMethod === 'key' && keyPath) {
+      const resolvedKey = keyPath.replace(/^~/, os.homedir());
+      cfg.privateKey = fs.readFileSync(resolvedKey);
+      if (secret) cfg.passphrase = secret;
+    } else {
+      cfg.password = secret;
+    }
+    cfg._otpCode = otpCode || '';
+    cfg._password = secret || '';
+    return cfg;
+  }
+
+  _connectSingle(conn, cfg) {
+    return new Promise((resolve, reject) => {
+      conn.on('keyboard-interactive', (_name, _instr, _lang, prompts, finish) => {
+        const answers = prompts.map(p => {
+          const t = (p.prompt || '').toLowerCase();
+          if (t.includes('otp') || t.includes('code') || t.includes('token') || t.includes('verification')) {
+            return cfg._otpCode || cfg._password;
+          }
+          return cfg._password;
+        });
+        finish(answers);
+      });
+      conn.once('ready', () => resolve());
+      conn.once('error', (err) => reject(err));
+      conn.connect(cfg);
+    });
   }
 
   async connect(profileInput) {
@@ -46,41 +101,42 @@ class SSHManager {
       secret = this.store.getProfileSecret(profileInput.id);
     }
 
-    const hostKeyId = `${profileInput.host}:${profileInput.port}`;
-    const conn = new Client();
+    const cfg = this._buildConnectConfig(
+      profileInput.host,
+      profileInput.port,
+      profileInput.username,
+      profileInput.authMethod,
+      profileInput.keyPath,
+      secret,
+      profileInput.otpCode
+    );
 
-    const connectConfig = {
-      host: profileInput.host.trim(),
-      port: Number(profileInput.port) || 22,
-      username: profileInput.username.trim(),
-      readyTimeout: 20000,
-      keepaliveInterval: 15000,
-      hostHash: 'sha256',
-      hostVerifier: (hashHex) => {
-        const saved = this.store.getKnownHost(hostKeyId);
-        if (!saved) {
-          this.store.saveKnownHost(hostKeyId, hashHex);
-          return true;
-        }
-        if (saved.fingerprint === hashHex) return true;
-        this.emit('ssh:error', `ALERTE SÉCURITÉ : La clé d'hôte de ${hostKeyId} a changé ! Connexion bloquée.`);
-        return false;
+    // Support Jump Host / Bastion (-J) ex: "user@bastion.fr:22"
+    const jumpSpec = (profileInput.jumpHost || '').trim();
+    if (jumpSpec) {
+      let jUser = profileInput.username;
+      let jHostPort = jumpSpec;
+      if (jumpSpec.includes('@')) {
+        const parts = jumpSpec.split('@');
+        jUser = parts[0];
+        jHostPort = parts[1];
       }
-    };
+      const [jHost, jPortStr] = jHostPort.split(':');
+      const jPort = Number(jPortStr) || 22;
 
-    if (profileInput.authMethod === 'key' && profileInput.keyPath) {
-      const resolvedKey = profileInput.keyPath.replace(/^~/, os.homedir());
-      connectConfig.privateKey = fs.readFileSync(resolvedKey);
-      if (secret) connectConfig.passphrase = secret;
-    } else {
-      connectConfig.password = secret;
+      const jConn = new Client();
+      const jCfg = this._buildConnectConfig(jHost, jPort, jUser, profileInput.authMethod, profileInput.keyPath, secret, profileInput.otpCode);
+      await this._connectSingle(jConn, jCfg);
+      this.jumpConn = jConn;
+
+      const sock = await new Promise((resolve, reject) => {
+        jConn.forwardOut('127.0.0.1', 0, cfg.host, cfg.port, (err, stream) => (err ? reject(err) : resolve(stream)));
+      });
+      cfg.sock = sock;
     }
 
-    await new Promise((resolve, reject) => {
-      conn.once('ready', () => resolve());
-      conn.once('error', (err) => reject(err));
-      conn.connect(connectConfig);
-    });
+    const conn = new Client();
+    await this._connectSingle(conn, cfg);
 
     const sftp = await new Promise((resolve, reject) => {
       conn.sftp((err, s) => (err ? reject(err) : resolve(s)));
@@ -96,12 +152,20 @@ class SSHManager {
       username: profileInput.username
     };
 
+    conn.on('tcp connection', (info, accept, reject) => {
+      const handler = this.remoteForwardHandlers.get(info.destPort);
+      if (!handler) return reject();
+      const stream = accept();
+      const localSock = net.connect(handler.localPort, handler.localHost || '127.0.0.1');
+      localSock.on('error', () => { try { stream.close(); } catch {} });
+      stream.pipe(localSock).pipe(stream);
+    });
+
     conn.on('close', () => {
       this._cleanupRuntime();
       this.emit('ssh:disconnected');
     });
 
-    // Récupérer le dossier home distant
     let homePath = '/';
     try {
       const pwdOut = await this.execCommand('pwd');
@@ -110,10 +174,7 @@ class SSHManager {
 
     this._startChatPolling();
 
-    return {
-      profile: this.activeProfile,
-      homePath
-    };
+    return { profile: this.activeProfile, homePath };
   }
 
   async disconnect() {
@@ -127,22 +188,18 @@ class SSHManager {
   }
 
   _cleanupRuntime() {
-    if (this.chatTimer) {
-      clearInterval(this.chatTimer);
-      this.chatTimer = null;
-    }
+    if (this.chatTimer) { clearInterval(this.chatTimer); this.chatTimer = null; }
+    for (const [, w] of this.editWatchers) { try { w.close(); } catch {} }
+    this.editWatchers.clear();
     for (const [, t] of this.tunnels) {
-      try { t.server.close(); } catch {}
+      if (t.server) { try { t.server.close(); } catch {} }
+      if (t.type === 'remote' && this.conn) { try { this.conn.unforwardIn('0.0.0.0', t.remotePort); } catch {} }
     }
     this.tunnels.clear();
-    if (this.shell) {
-      try { this.shell.end(); } catch {}
-      this.shell = null;
-    }
-    if (this.conn) {
-      try { this.conn.end(); } catch {}
-      this.conn = null;
-    }
+    this.remoteForwardHandlers.clear();
+    if (this.shell) { try { this.shell.end(); } catch {} this.shell = null; }
+    if (this.conn) { try { this.conn.end(); } catch {} this.conn = null; }
+    if (this.jumpConn) { try { this.jumpConn.end(); } catch {} this.jumpConn = null; }
     this.sftp = null;
     this.activeProfile = null;
     this.knownMsgIds.clear();
@@ -163,7 +220,7 @@ class SSHManager {
     });
   }
 
-  // MARK: - SFTP
+  // MARK: - SFTP (fichiers + dossiers récursifs + reprise + parallèle)
 
   listRemote(remotePath) {
     return new Promise((resolve, reject) => {
@@ -173,7 +230,7 @@ class SSHManager {
         if (err) return reject(err);
         const items = [];
         for (const entry of list) {
-          if (!isSafeFileName(entry.filename)) continue; // CVE-2026-59995 / 59996
+          if (!isSafeFileName(entry.filename)) continue;
           const isDir = entry.attrs.isDirectory();
           items.push({
             name: entry.filename,
@@ -183,18 +240,63 @@ class SSHManager {
             mtime: (entry.attrs.mtime || 0) * 1000
           });
         }
-        items.sort((a, b) => {
-          if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-          return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-        });
+        items.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })));
         resolve(items);
       });
     });
   }
 
-  uploadFile(localPath, remotePath, transferId) {
+  _statRemote(remotePath) {
+    return new Promise((resolve) => {
+      if (!this.sftp) return resolve(null);
+      this.sftp.stat(remotePath, (err, st) => resolve(err ? null : st));
+    });
+  }
+
+  async _ensureRemoteDir(remoteDir) {
+    const parts = remoteDir.split('/').filter(Boolean);
+    let cur = '';
+    for (const part of parts) {
+      cur += '/' + part;
+      const st = await this._statRemote(cur);
+      if (!st) {
+        await new Promise((res) => this.sftp.mkdir(cur, () => res()));
+      }
+    }
+  }
+
+  async uploadFile(localPath, remotePath, transferId) {
+    if (!this.sftp) throw new Error('SFTP non connecté');
+    const settings = this.store.getSettings();
+    const policy = settings.conflictPolicy || 'overwrite';
+    const localStat = fs.statSync(localPath);
+    const remoteStat = await this._statRemote(remotePath);
+
+    if (remoteStat && policy === 'skip') {
+      this.emit('transfer:progress', { id: transferId, name: path.basename(localPath), direction: 'up', pct: 100, done: true });
+      return true;
+    }
+
+    if (remoteStat && policy === 'resume' && remoteStat.size > 0 && remoteStat.size < localStat.size) {
+      await new Promise((resolve, reject) => {
+        const rs = fs.createReadStream(localPath, { start: remoteStat.size });
+        const ws = this.sftp.createWriteStream(remotePath, { flags: 'a' });
+        let sent = remoteStat.size;
+        rs.on('data', (chunk) => {
+          sent += chunk.length;
+          const pct = Math.min(100, Math.round((sent / localStat.size) * 100));
+          this.emit('transfer:progress', { id: transferId, name: path.basename(localPath), direction: 'up', pct });
+        });
+        ws.on('error', reject);
+        rs.on('error', reject);
+        ws.on('close', () => resolve());
+        rs.pipe(ws);
+      });
+      this.emit('transfer:progress', { id: transferId, name: path.basename(localPath), direction: 'up', pct: 100, done: true });
+      return true;
+    }
+
     return new Promise((resolve, reject) => {
-      if (!this.sftp) return reject(new Error('SFTP non connecté'));
       this.sftp.fastPut(localPath, remotePath, {
         step: (transferred, _chunk, total) => {
           const pct = total > 0 ? Math.min(100, Math.round((transferred / total) * 100)) : 100;
@@ -208,17 +310,49 @@ class SSHManager {
     });
   }
 
-  downloadFile(remotePath, localPath, transferId) {
+  async downloadFile(remotePath, localPath, transferId) {
+    if (!this.sftp) throw new Error('SFTP non connecté');
+    const baseName = path.posix.basename(String(remotePath || ''));
+    if (!isSafeFileName(baseName)) {
+      throw new Error(`Nom de fichier distant refusé par sécurité (anti-Path Traversal) : ${baseName}`);
+    }
+    const resolvedDest = path.resolve(localPath);
+    if (path.basename(resolvedDest) !== baseName) {
+      throw new Error('Chemin de destination local incohérent avec le nom du fichier distant.');
+    }
+
+    const settings = this.store.getSettings();
+    const policy = settings.conflictPolicy || 'overwrite';
+    const localExists = fs.existsSync(resolvedDest);
+    if (localExists && policy === 'skip') {
+      this.emit('transfer:progress', { id: transferId, name: baseName, direction: 'down', pct: 100, done: true });
+      return true;
+    }
+
+    const remoteStat = await this._statRemote(remotePath);
+    if (localExists && policy === 'resume' && remoteStat) {
+      const localSize = fs.statSync(resolvedDest).size;
+      if (localSize > 0 && localSize < remoteStat.size) {
+        await new Promise((resolve, reject) => {
+          const rs = this.sftp.createReadStream(remotePath, { start: localSize });
+          const ws = fs.createWriteStream(resolvedDest, { flags: 'a' });
+          let got = localSize;
+          rs.on('data', (chunk) => {
+            got += chunk.length;
+            const pct = Math.min(100, Math.round((got / remoteStat.size) * 100));
+            this.emit('transfer:progress', { id: transferId, name: baseName, direction: 'down', pct });
+          });
+          rs.on('error', reject);
+          ws.on('error', reject);
+          ws.on('finish', () => resolve());
+          rs.pipe(ws);
+        });
+        this.emit('transfer:progress', { id: transferId, name: baseName, direction: 'down', pct: 100, done: true });
+        return true;
+      }
+    }
+
     return new Promise((resolve, reject) => {
-      if (!this.sftp) return reject(new Error('SFTP non connecté'));
-      const baseName = path.posix.basename(String(remotePath || ''));
-      if (!isSafeFileName(baseName)) {
-        return reject(new Error(`Nom de fichier distant refusé par sécurité (anti-Path Traversal) : ${baseName}`));
-      }
-      const resolvedDest = path.resolve(localPath);
-      if (path.basename(resolvedDest) !== baseName) {
-        return reject(new Error('Chemin de destination local incohérent avec le nom du fichier distant.'));
-      }
       this.sftp.fastGet(remotePath, resolvedDest, {
         step: (transferred, _chunk, total) => {
           const pct = total > 0 ? Math.min(100, Math.round((transferred / total) * 100)) : 100;
@@ -230,6 +364,178 @@ class SSHManager {
         resolve(true);
       });
     });
+  }
+
+  async _runPool(tasks, concurrency) {
+    const limit = Math.max(1, Math.min(4, Number(concurrency) || 2));
+    let idx = 0;
+    const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+      while (idx < tasks.length) {
+        const cur = idx++;
+        await tasks[cur]();
+      }
+    });
+    await Promise.all(workers);
+  }
+
+  async uploadPathRecursive(localPath, remoteDir) {
+    const st = fs.statSync(localPath);
+    const name = path.basename(localPath);
+    const targetRemote = (remoteDir === '/' ? '' : remoteDir.replace(/\/+$/, '')) + '/' + name;
+
+    if (!st.isDirectory()) {
+      return this.uploadFile(localPath, targetRemote, crypto.randomUUID());
+    }
+
+    const jobs = [];
+    const walk = async (loc, rem) => {
+      await this._ensureRemoteDir(rem);
+      for (const ent of fs.readdirSync(loc, { withFileTypes: true })) {
+        const lp = path.join(loc, ent.name);
+        const rp = `${rem}/${ent.name}`;
+        if (ent.isDirectory()) await walk(lp, rp);
+        else jobs.push(() => this.uploadFile(lp, rp, crypto.randomUUID()));
+      }
+    };
+    await walk(localPath, targetRemote);
+    const conc = this.store.getSettings().concurrency || 2;
+    await this._runPool(jobs, conc);
+    return { count: jobs.length };
+  }
+
+  async downloadPathRecursive(remotePath, isDir, localDir) {
+    const baseName = path.posix.basename(remotePath);
+    if (!isSafeFileName(baseName)) throw new Error(`Nom refusé par sécurité : ${baseName}`);
+    const targetLocal = path.join(localDir, baseName);
+
+    if (!isDir) {
+      return this.downloadFile(remotePath, targetLocal, crypto.randomUUID());
+    }
+
+    const jobs = [];
+    const walk = async (rem, loc) => {
+      fs.mkdirSync(loc, { recursive: true });
+      const entries = await this.listRemote(rem);
+      for (const ent of entries) {
+        if (!isSafeFileName(ent.name)) continue;
+        const lp = path.join(loc, ent.name);
+        if (ent.isDir) await walk(ent.path, lp);
+        else jobs.push(() => this.downloadFile(ent.path, lp, crypto.randomUUID()));
+      }
+    };
+    await walk(remotePath, targetLocal);
+    const conc = this.store.getSettings().concurrency || 2;
+    await this._runPool(jobs, conc);
+    return { count: jobs.length };
+  }
+
+  // MARK: - Édition de fichier distant avec auto-upload à la sauvegarde
+
+  async editRemoteFile(remotePath) {
+    if (!this.sftp) throw new Error('SFTP non connecté');
+    const baseName = path.posix.basename(remotePath);
+    if (!isSafeFileName(baseName)) throw new Error('Nom de fichier refusé par sécurité.');
+
+    const editDir = path.join(os.tmpdir(), 'macvise_edit', crypto.randomBytes(4).toString('hex'));
+    fs.mkdirSync(editDir, { recursive: true });
+    const localFile = path.join(editDir, baseName);
+
+    await this.downloadFile(remotePath, localFile, crypto.randomUUID());
+    await shell.openPath(localFile);
+
+    let debounceTimer = null;
+    const watcher = fs.watch(localFile, () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(async () => {
+        if (!this.sftp) return;
+        try {
+          await this.uploadFile(localFile, remotePath, crypto.randomUUID());
+          this.emit('edit:saved', { name: baseName, remotePath });
+        } catch (err) {
+          this.emit('ssh:error', `Échec auto-upload ${baseName} : ${err.message}`);
+        }
+      }, 450);
+    });
+    this.editWatchers.set(localFile, watcher);
+    return { localFile, remotePath };
+  }
+
+  // MARK: - Synchronisation Miroir de dossiers (Dry-Run + Sync)
+
+  async syncFolders({ localDir, remoteDir, direction = 'upload', deleteExtra = false, dryRun = true }) {
+    if (!this.sftp) throw new Error('SFTP non connecté');
+    const localMap = new Map();
+    const walkLocal = (dir, relBase) => {
+      if (!fs.existsSync(dir)) return;
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) walkLocal(full, rel);
+        else {
+          const st = fs.statSync(full);
+          localMap.set(rel, { full, size: st.size, mtime: st.mtimeMs });
+        }
+      }
+    };
+    walkLocal(localDir, '');
+
+    const remoteMap = new Map();
+    const walkRemote = async (dir, relBase) => {
+      let entries = [];
+      try { entries = await this.listRemote(dir); } catch { return; }
+      for (const ent of entries) {
+        if (!isSafeFileName(ent.name)) continue;
+        const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
+        if (ent.isDir) await walkRemote(ent.path, rel);
+        else remoteMap.set(rel, { full: ent.path, size: ent.size, mtime: ent.mtime });
+      }
+    };
+    await walkRemote(remoteDir, '');
+
+    const actions = [];
+    if (direction === 'upload') {
+      for (const [rel, loc] of localMap) {
+        const rem = remoteMap.get(rel);
+        const remFull = `${remoteDir.replace(/\/+$/, '')}/${rel}`;
+        if (!rem || rem.size !== loc.size) {
+          actions.push({ op: rem ? 'update' : 'create', rel, local: loc.full, remote: remFull });
+        }
+      }
+      if (deleteExtra) {
+        for (const [rel, rem] of remoteMap) {
+          if (!localMap.has(rel)) actions.push({ op: 'delete', rel, remote: rem.full });
+        }
+      }
+    } else {
+      for (const [rel, rem] of remoteMap) {
+        const loc = localMap.get(rel);
+        const locFull = path.join(localDir, ...rel.split('/'));
+        if (!loc || loc.size !== rem.size) {
+          actions.push({ op: loc ? 'update' : 'create', rel, local: locFull, remote: rem.full });
+        }
+      }
+      if (deleteExtra) {
+        for (const [rel, loc] of localMap) {
+          if (!remoteMap.has(rel)) actions.push({ op: 'delete', rel, local: loc.full });
+        }
+      }
+    }
+
+    if (dryRun) return { dryRun: true, actions };
+
+    for (const act of actions) {
+      if (act.op === 'delete') {
+        if (direction === 'upload') await this.deleteRemote(act.remote, false);
+        else if (fs.existsSync(act.local)) fs.unlinkSync(act.local);
+      } else if (direction === 'upload') {
+        await this._ensureRemoteDir(path.posix.dirname(act.remote));
+        await this.uploadFile(act.local, act.remote, crypto.randomUUID());
+      } else {
+        fs.mkdirSync(path.dirname(act.local), { recursive: true });
+        await this.downloadFile(act.remote, act.local, crypto.randomUUID());
+      }
+    }
+    return { dryRun: false, actions, completed: actions.length };
   }
 
   mkdirRemote(remotePath) {
@@ -250,7 +556,9 @@ class SSHManager {
     return new Promise((resolve, reject) => {
       if (!this.sftp) return reject(new Error('SFTP non connecté'));
       if (isDir) {
-        this.sftp.rmdir(remotePath, (err) => (err ? reject(err) : resolve(true)));
+        this.execCommand(`rm -rf '${String(remotePath).replace(/'/g, "'\\''")}'`)
+          .then(() => resolve(true))
+          .catch(reject);
       } else {
         this.sftp.unlink(remotePath, (err) => (err ? reject(err) : resolve(true)));
       }
@@ -264,15 +572,9 @@ class SSHManager {
       let total = 0;
       const MAX = 128 * 1024;
       const stream = this.sftp.createReadStream(remotePath, { start: 0, end: MAX });
-      stream.on('data', (chunk) => {
-        total += chunk.length;
-        chunks.push(chunk);
-      });
-      stream.on('error', (err) => reject(err));
-      stream.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        resolve({ text, truncated: total >= MAX });
-      });
+      stream.on('data', (chunk) => { total += chunk.length; chunks.push(chunk); });
+      stream.on('error', reject);
+      stream.on('end', () => resolve({ text: Buffer.concat(chunks).toString('utf8'), truncated: total >= MAX }));
     });
   }
 
@@ -298,32 +600,74 @@ class SSHManager {
     });
   }
 
-  writeShell(data) {
-    if (this.shell) this.shell.write(data);
-  }
+  writeShell(data) { if (this.shell) this.shell.write(data); }
+  resizeShell(cols, rows) { if (this.shell) { try { this.shell.setWindow(rows, cols, 0, 0); } catch {} } }
 
-  resizeShell(cols, rows) {
-    if (this.shell) {
-      try { this.shell.setWindow(rows, cols, 0, 0); } catch {}
-    }
-  }
+  // MARK: - Tunnels complets (-L Local, -R Remote, -D SOCKS5)
 
-  // MARK: - Tunnels locaux (-L)
-
-  startTunnel({ id, name, localPort, remoteHost, remotePort }) {
+  startTunnel({ id, type = 'local', name, localPort, remoteHost, remotePort }) {
     return new Promise((resolve, reject) => {
       if (!this.conn) return reject(new Error('Non connecté'));
       const tid = id || crypto.randomUUID();
+      const lPort = Number(localPort);
+      const rPort = Number(remotePort);
+
+      if (type === 'remote') {
+        this.conn.forwardIn('127.0.0.1', rPort, (err) => {
+          if (err) return reject(err);
+          this.remoteForwardHandlers.set(rPort, { localHost: '127.0.0.1', localPort: lPort });
+          this.tunnels.set(tid, { id: tid, type: 'remote', name, localPort: lPort, remoteHost: '127.0.0.1', remotePort: rPort, server: null });
+          resolve(this.listTunnels());
+        });
+        return;
+      }
+
+      if (type === 'socks5') {
+        const server = net.createServer((client) => {
+          client.once('data', (greeting) => {
+            if (greeting[0] !== 0x05) { client.destroy(); return; }
+            client.write(Buffer.from([0x05, 0x00]));
+            client.once('data', (req) => {
+              if (req.length < 7 || req[0] !== 0x05 || req[1] !== 0x01) { client.destroy(); return; }
+              let dstHost = '';
+              let portOffset = 0;
+              if (req[3] === 0x01) {
+                dstHost = `${req[4]}.${req[5]}.${req[6]}.${req[7]}`;
+                portOffset = 8;
+              } else if (req[3] === 0x03) {
+                const len = req[4];
+                dstHost = req.slice(5, 5 + len).toString('utf8');
+                portOffset = 5 + len;
+              } else { client.destroy(); return; }
+              const dstPort = req.readUInt16BE(portOffset);
+              if (!this.conn) { client.destroy(); return; }
+              this.conn.forwardOut('127.0.0.1', lPort, dstHost, dstPort, (err, stream) => {
+                if (err) { client.end(Buffer.from([0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0])); return; }
+                client.write(Buffer.from([0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0]));
+                client.pipe(stream).pipe(client);
+              });
+            });
+          });
+          client.on('error', () => {});
+        });
+        server.once('error', reject);
+        server.listen(lPort, '127.0.0.1', () => {
+          this.tunnels.set(tid, { id: tid, type: 'socks5', name, localPort: lPort, remoteHost: 'SOCKS5', remotePort: 0, server });
+          resolve(this.listTunnels());
+        });
+        return;
+      }
+
       const server = net.createServer((socket) => {
         if (!this.conn) { socket.destroy(); return; }
-        this.conn.forwardOut('127.0.0.1', Number(localPort), remoteHost, Number(remotePort), (err, stream) => {
+        this.conn.forwardOut('127.0.0.1', lPort, remoteHost, rPort, (err, stream) => {
           if (err) { socket.destroy(); return; }
           socket.pipe(stream).pipe(socket);
         });
       });
-      server.once('error', (err) => reject(err));
-      server.listen(Number(localPort), '127.0.0.1', () => {
-        this.tunnels.set(tid, { id: tid, name, localPort: Number(localPort), remoteHost, remotePort: Number(remotePort), server });
+      server.once('error', reject);
+      server.listen(lPort, '127.0.0.1', () => {
+        this.tunnels.set(tid, { id: tid, type: 'local', name, localPort: lPort, remoteHost, remotePort: rPort, server });
         resolve(this.listTunnels());
       });
     });
@@ -332,26 +676,28 @@ class SSHManager {
   stopTunnel(id) {
     const t = this.tunnels.get(id);
     if (t) {
-      try { t.server.close(); } catch {}
+      if (t.server) { try { t.server.close(); } catch {} }
+      if (t.type === 'remote' && this.conn) {
+        try { this.conn.unforwardIn('127.0.0.1', t.remotePort); } catch {}
+        this.remoteForwardHandlers.delete(t.remotePort);
+      }
       this.tunnels.delete(id);
     }
     return this.listTunnels();
   }
 
   listTunnels() {
-    return Array.from(this.tunnels.values()).map(({ id, name, localPort, remoteHost, remotePort }) => ({
-      id, name, localPort, remoteHost, remotePort, active: true
+    return Array.from(this.tunnels.values()).map(({ id, type, name, localPort, remoteHost, remotePort }) => ({
+      id, type, name, localPort, remoteHost, remotePort, active: true
     }));
   }
 
-  // MARK: - Chat Serveur (100 % protocole compatible avec MacVise macOS)
+  // MARK: - Chat Serveur (100 % compatible MacVise macOS)
 
   _startChatPolling() {
     if (this.chatTimer) clearInterval(this.chatTimer);
     this.syncChatOnce().catch(() => {});
-    this.chatTimer = setInterval(() => {
-      this.syncChatOnce().catch(() => {});
-    }, 2500);
+    this.chatTimer = setInterval(() => { this.syncChatOnce().catch(() => {}); }, 2500);
   }
 
   async syncChatOnce() {
@@ -409,10 +755,7 @@ class SSHManager {
       } else if (section === 'msgs') {
         try {
           const m = JSON.parse(Buffer.from(line, 'base64').toString('utf8'));
-          if (m && m.id) {
-            m.room = m.room || 'general';
-            messages.push(m);
-          }
+          if (m && m.id) { m.room = m.room || 'general'; messages.push(m); }
         } catch {}
       }
     }
@@ -429,12 +772,7 @@ class SSHManager {
     }
     this.hasInitialChatLoad = true;
 
-    this.emit('chat:update', {
-      rooms: [...DEFAULT_ROOMS, ...customRooms],
-      peers,
-      messages,
-      newFromOthers
-    });
+    this.emit('chat:update', { rooms: [...DEFAULT_ROOMS, ...customRooms], peers, messages, newFromOthers });
   }
 
   async sendChatMessage({ text, room, sharedPath }) {

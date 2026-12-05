@@ -5,6 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MacVise</title>
+  <link rel="icon" type="image/x-icon" href="../../assets/icon.ico" />
   <link rel="stylesheet" href="../../node_modules/xterm/css/xterm.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -97,9 +98,19 @@
                 <button id="btnPickKey" class="btn-secondary" type="button">Parcourir…</button>
               </div>
             </div>
+            <div class="field-row">
+              <div class="field grow">
+                <label id="pwdLabel">Mot de passe</label>
+                <input id="fPassword" type="password" placeholder="••••••••" />
+              </div>
+              <div class="field" style="width:140px">
+                <label>Code 2FA / OTP</label>
+                <input id="fOtp" type="text" placeholder="Optionnel" />
+              </div>
+            </div>
             <div class="field">
-              <label id="pwdLabel">Mot de passe</label>
-              <input id="fPassword" type="password" placeholder="••••••••" />
+              <label>Bastion / Jump Host (-J, optionnel)</label>
+              <input id="fJumpHost" type="text" placeholder="ex: user@bastion.exemple.fr:22" />
             </div>
             <label class="checkbox-row">
               <input id="fRemember" type="checkbox" checked />
@@ -139,6 +150,7 @@
       </nav>
 
       <div class="topbar-right">
+        <button id="btnOpenSync" class="top-icon-btn" title="Synchronisation miroir de dossiers">⟳ Sync</button>
         <button id="btnOpenSettingsWs" class="top-icon-btn" title="Réglages">⚙️</button>
         <button id="btnDisconnect" class="btn-disconnect">Déconnexion</button>
       </div>
@@ -180,6 +192,7 @@
               <button id="btnRemoteRefresh" class="mini-btn" title="Actualiser">⟳</button>
               <button id="btnRemoteHidden" class="mini-btn" title="Afficher/masquer les fichiers cachés">👁</button>
               <button id="btnRemotePreview" class="mini-btn" title="Aperçu rapide du fichier">Aperçu</button>
+              <button id="btnRemoteEdit" class="mini-btn" title="Éditer localement avec auto-upload">✏️ Éditer</button>
               <button id="btnRemoteMkdir" class="mini-btn" title="Nouveau dossier">+ Dossier</button>
               <button id="btnRemoteRename" class="mini-btn" title="Renommer">Renom.</button>
               <button id="btnRemoteDelete" class="mini-btn danger" title="Supprimer">Suppr.</button>
@@ -222,12 +235,17 @@
     <section id="tab-tunnels" class="tab-pane">
       <div class="tunnels-wrap">
         <div class="tunnel-form">
-          <h3>Nouveau tunnel local (-L)</h3>
+          <h3>Nouveau tunnel SSH (-L Local · -R Remote · -D Proxy SOCKS5)</h3>
           <div class="field-row">
+            <select id="tType" class="select-input" style="width:155px">
+              <option value="local">Local (-L)</option>
+              <option value="remote">Remote (-R)</option>
+              <option value="socks5">Proxy SOCKS5 (-D)</option>
+            </select>
             <input id="tName" type="text" placeholder="Nom (ex: Base de données)" class="grow" />
-            <input id="tLocalPort" type="number" placeholder="Port local" value="8080" style="width:120px" />
-            <input id="tRemoteHost" type="text" placeholder="Hôte distant" value="127.0.0.1" style="width:150px" />
-            <input id="tRemotePort" type="number" placeholder="Port distant" value="80" style="width:120px" />
+            <input id="tLocalPort" type="number" placeholder="Port local" value="8080" style="width:110px" />
+            <input id="tRemoteHost" type="text" placeholder="Hôte distant" value="127.0.0.1" style="width:140px" />
+            <input id="tRemotePort" type="number" placeholder="Port distant" value="80" style="width:110px" />
             <button id="btnAddTunnel" class="btn-primary">Démarrer</button>
           </div>
         </div>
@@ -382,10 +400,34 @@
           <div class="theme-cards" id="settingsThemeCards"></div>
         </div>
 
+        <div class="field-row">
+          <div class="field grow">
+            <label>Transferts parallèles</label>
+            <select id="setConcurrency" class="select-input">
+              <option value="1">1× (Séquentiel)</option>
+              <option value="2">2× (Recommandé)</option>
+              <option value="3">3× (Rapide)</option>
+              <option value="4">4× (Maximum)</option>
+            </select>
+          </div>
+          <div class="field grow">
+            <label>En cas de conflit fichier</label>
+            <select id="setConflict" class="select-input">
+              <option value="overwrite">Écraser</option>
+              <option value="resume">Reprendre (Resume)</option>
+              <option value="skip">Ignorer</option>
+            </select>
+          </div>
+        </div>
+
         <div class="field">
           <label>Pseudo dans le Chat Serveur</label>
           <input id="setNick" type="text" placeholder="Pseudo" />
         </div>
+        <label class="checkbox-row">
+          <input id="setAutoUpdate" type="checkbox" checked />
+          <span>Vérifier automatiquement les mises à jour au lancement</span>
+        </label>
       </div>
 
       <div class="settings-footer">
@@ -425,8 +467,67 @@
     </div>
   </div>
 
+  <!-- Modale Synchronisation Miroir de Dossiers -->
+  <div id="syncModal" class="modal-backdrop hidden">
+    <div class="modal-card settings-card">
+      <div class="modal-head">
+        <h3>⟳ Synchronisation Miroir de Dossiers</h3>
+        <button id="btnCloseSync" class="profile-del">✕</button>
+      </div>
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field">
+          <label>Dossier local (Windows)</label>
+          <input id="syncLocalDir" type="text" />
+        </div>
+        <div class="field">
+          <label>Dossier distant (Serveur)</label>
+          <input id="syncRemoteDir" type="text" />
+        </div>
+        <div class="field-row">
+          <div class="field grow">
+            <label>Direction</label>
+            <select id="syncDirection" class="select-input">
+              <option value="upload">Local → Serveur</option>
+              <option value="download">Serveur → Local</option>
+            </select>
+          </div>
+          <label class="checkbox-row" style="padding-bottom:8px">
+            <input id="syncDeleteExtra" type="checkbox" />
+            <span>Supprimer les fichiers en trop</span>
+          </label>
+        </div>
+        <pre id="syncLog" class="preview-code" style="height:170px;margin-top:4px">Cliquez sur « Simuler » pour voir les différences avant synchronisation.</pre>
+      </div>
+      <div class="form-actions">
+        <button id="btnSyncDryRun" class="btn-secondary" type="button">🔍 Simuler (Dry-Run)</button>
+        <button id="btnSyncExecute" class="btn-primary" type="button">⟳ Synchroniser</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Mise à jour Auto SHA-256 -->
+  <div id="updateModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="updTitle">Mise à jour disponible</h3>
+        <button id="btnCloseUpdate" class="profile-del">✕</button>
+      </div>
+      <pre id="updNotes" class="preview-code" style="max-height:180px;margin-top:10px"></pre>
+      <div id="updProgressWrap" class="hidden" style="margin-top:12px">
+        <div class="muted" id="updProgressText">Téléchargement et vérification SHA-256…</div>
+        <div class="progress-track" style="margin-top:6px"><div id="updProgressFill" class="progress-fill"></div></div>
+      </div>
+      <div class="form-actions">
+        <button id="btnUpdLater" class="btn-secondary" type="button">Plus tard</button>
+        <button id="btnUpdInstall" class="btn-primary" type="button">Télécharger &amp; Installer</button>
+      </div>
+    </div>
+  </div>
+
   <script src="../../node_modules/xterm/lib/xterm.js"></script>
   <script src="../../node_modules/xterm-addon-fit/lib/xterm-addon-fit.js"></script>
+  <script src="i18n.js"></script>
+  <script src="easter-eggs.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

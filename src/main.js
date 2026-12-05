@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const { MacViseStore } = require('./store');
 const { SSHManager } = require('./ssh-manager');
@@ -15,13 +16,13 @@ let ssh = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 820,
-    minWidth: 960,
-    minHeight: 620,
+    width: 1320,
+    height: 840,
+    minWidth: 980,
+    minHeight: 640,
     title: 'MacVise',
-    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
-    backgroundColor: '#0b0e14',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    backgroundColor: '#12141a',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -38,6 +39,46 @@ function emitToRenderer(channel, payload) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
   }
+}
+
+function isNewerVersion(remote, local) {
+  const r = String(remote).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const l = String(local).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  const max = Math.max(r.length, l.length);
+  for (let i = 0; i < max; i++) {
+    const rv = r[i] || 0;
+    const lv = l[i] || 0;
+    if (rv > lv) return true;
+    if (rv < lv) return false;
+  }
+  return false;
+}
+
+function downloadWithRedirect(url, destFile, onProgress) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || !/(^|\.)(github\.com|githubusercontent\.com)$/i.test(u.hostname)) {
+      return reject(new Error('URL de mise à jour non autorisée.'));
+    }
+    https.get(url, { headers: { 'User-Agent': `MacVise-Windows/${app.getVersion()}` } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        return downloadWithRedirect(res.headers.location, destFile, onProgress).then(resolve, reject);
+      }
+      if (res.statusCode !== 200) return reject(new Error(`HTTP ${res.statusCode}`));
+      const total = Number(res.headers['content-length'] || 0);
+      let got = 0;
+      const hash = crypto.createHash('sha256');
+      const ws = fs.createWriteStream(destFile);
+      res.on('data', (chunk) => {
+        got += chunk.length;
+        hash.update(chunk);
+        if (onProgress && total > 0) onProgress(Math.min(100, Math.round((got / total) * 100)));
+      });
+      res.pipe(ws);
+      ws.on('finish', () => resolve(hash.digest('hex').toLowerCase()));
+      ws.on('error', reject);
+    }).on('error', reject);
+  });
 }
 
 function registerIPC() {
@@ -58,9 +99,7 @@ function registerIPC() {
   });
 
   ipcMain.handle('app:openExternal', (_e, url) => {
-    if (typeof url === 'string' && url.startsWith('https://')) {
-      shell.openExternal(url);
-    }
+    if (typeof url === 'string' && url.startsWith('https://')) shell.openExternal(url);
   });
 
   ipcMain.handle('app:checkUpdate', () => new Promise((resolve) => {
@@ -74,13 +113,23 @@ function registerIPC() {
           if (res.statusCode !== 200) return resolve({ available: false, current: app.getVersion() });
           const rel = JSON.parse(data);
           const remote = String(rel.tag_name || '').replace(/^v/i, '');
-          const exeAsset = (rel.assets || []).find(a => a.name.toLowerCase().endsWith('.exe'));
+          const setupAsset = (rel.assets || []).find(a => /setup\.exe$/i.test(a.name))
+            || (rel.assets || []).find(a => /\.exe$/i.test(a.name));
+          const body = rel.body || '';
+          let expectedSha = '';
+          if (setupAsset) {
+            const re = new RegExp(`${setupAsset.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^a-f0-9]*([a-f0-9]{64})`, 'i');
+            const m = body.match(re) || body.match(/sha256\s*[:=]\s*([a-f0-9]{64})/i);
+            if (m) expectedSha = m[1].toLowerCase();
+          }
           resolve({
-            available: remote && remote !== app.getVersion(),
+            available: isNewerVersion(remote, app.getVersion()),
             current: app.getVersion(),
             latest: remote,
-            notes: rel.body || '',
-            url: exeAsset ? exeAsset.browser_download_url : rel.html_url
+            notes: body,
+            url: setupAsset ? setupAsset.browser_download_url : rel.html_url,
+            assetName: setupAsset ? setupAsset.name : '',
+            expectedSha
           });
         } catch {
           resolve({ available: false, current: app.getVersion() });
@@ -90,6 +139,22 @@ function registerIPC() {
     req.on('error', () => resolve({ available: false, current: app.getVersion() }));
   }));
 
+  ipcMain.handle('app:installUpdate', async (_e, { url, assetName, expectedSha }) => {
+    if (!url || !expectedSha) throw new Error('Signature SHA-256 obligatoire absente pour la mise à jour.');
+    const safeName = path.basename(assetName || 'MacVise-Update-Setup.exe');
+    const dest = path.join(os.tmpdir(), safeName);
+    const actualSha = await downloadWithRedirect(url, dest, (pct) => {
+      emitToRenderer('update:progress', { pct });
+    });
+    if (actualSha !== expectedSha.toLowerCase()) {
+      try { fs.unlinkSync(dest); } catch {}
+      throw new Error('Échec de vérification SHA-256 : fichier de mise à jour rejeté par sécurité.');
+    }
+    spawn(dest, [], { detached: true, stdio: 'ignore' }).unref();
+    app.quit();
+    return true;
+  });
+
   // Système de fichiers local Windows
   ipcMain.handle('local:home', () => os.homedir());
   ipcMain.handle('local:list', (_e, dirPath) => {
@@ -98,43 +163,28 @@ function registerIPC() {
     const items = [];
     for (const ent of entries) {
       const fullPath = path.join(target, ent.name);
-      let size = 0;
-      let mtime = 0;
-      try {
-        const st = fs.statSync(fullPath);
-        size = st.size;
-        mtime = st.mtimeMs;
-      } catch {}
-      items.push({
-        name: ent.name,
-        path: fullPath,
-        isDir: ent.isDirectory(),
-        size,
-        mtime
-      });
+      let size = 0; let mtime = 0;
+      try { const st = fs.statSync(fullPath); size = st.size; mtime = st.mtimeMs; } catch {}
+      items.push({ name: ent.name, path: fullPath, isDir: ent.isDirectory(), size, mtime });
     }
-    items.sort((a, b) => {
-      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-    });
+    items.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })));
     return { currentPath: path.resolve(target), parentPath: path.dirname(path.resolve(target)), items };
   });
 
-  ipcMain.handle('local:mkdir', (_e, dirPath) => {
-    fs.mkdirSync(dirPath, { recursive: true });
-    return true;
-  });
+  ipcMain.handle('local:mkdir', (_e, dirPath) => { fs.mkdirSync(dirPath, { recursive: true }); return true; });
 
-  // SSH / SFTP / Terminal / Tunnels / Chat
+  // SSH / SFTP / Terminal / Tunnels / Sync / Chat
   ipcMain.handle('ssh:connect', (_e, profile) => ssh.connect(profile));
   ipcMain.handle('ssh:disconnect', () => ssh.disconnect());
   ipcMain.handle('sftp:list', (_e, remotePath) => ssh.listRemote(remotePath));
-  ipcMain.handle('sftp:upload', (_e, { localPath, remotePath }) => ssh.uploadFile(localPath, remotePath, crypto.randomUUID()));
-  ipcMain.handle('sftp:download', (_e, { remotePath, localPath }) => ssh.downloadFile(remotePath, localPath, crypto.randomUUID()));
+  ipcMain.handle('sftp:upload', (_e, { localPath, remoteDir }) => ssh.uploadPathRecursive(localPath, remoteDir));
+  ipcMain.handle('sftp:download', (_e, { remotePath, isDir, localDir }) => ssh.downloadPathRecursive(remotePath, isDir, localDir));
   ipcMain.handle('sftp:mkdir', (_e, remotePath) => ssh.mkdirRemote(remotePath));
   ipcMain.handle('sftp:rename', (_e, { oldPath, newPath }) => ssh.renameRemote(oldPath, newPath));
   ipcMain.handle('sftp:delete', (_e, { remotePath, isDir }) => ssh.deleteRemote(remotePath, isDir));
   ipcMain.handle('sftp:preview', (_e, remotePath) => ssh.readRemotePreview(remotePath));
+  ipcMain.handle('sftp:edit', (_e, remotePath) => ssh.editRemoteFile(remotePath));
+  ipcMain.handle('sftp:sync', (_e, opts) => ssh.syncFolders(opts));
 
   ipcMain.handle('term:open', (_e, { cols, rows }) => ssh.openShell(cols, rows));
   ipcMain.on('term:write', (_e, data) => ssh.writeShell(data));
