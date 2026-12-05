@@ -46,12 +46,9 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
           name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
           body: |
-            ### Nouveautés & Parité complète macOS
-            - **Icône Windows native (`.ico`)** multi-résolutions (16×16 à 256×256) intégrée aux exécutables, raccourcis et barre des tâches.
-            - **SFTP avancé** : upload/download récursif de dossiers entiers, glisser-déposer depuis l'Explorateur Windows, transferts parallèles (1× à 4×), politiques de conflit (`Écraser`, `Reprendre`, `Ignorer`), **Édition de fichier distant** avec ré-upload automatique à la sauvegarde, et **Synchronisation miroir de dossiers** avec simulation (*Dry-Run*).
-            - **Tunnels complets** : ajout des tunnels distants (`-R`) et du **Proxy SOCKS5 (`-D`)** en plus des tunnels locaux (`-L`).
-            - **Authentification avancée** : prise en charge du **Bastion / Jump Host (`-J`)** et de l'authentification **2FA / OTP** (*keyboard-interactive*).
-            - **Internationalisation & Mise à jour** : traduction dynamique de l'interface (`FR / EN / ES / DE`) et mise à jour automatique sécurisée avec vérification `SHA256` obligatoire.
+            ### Nouveautés
+            - Prise en charge complète des protocoles **FTPS (FTP sécurisé TLS)** et **FTP classique (port 21)** en plus de **SSH / SFTP (port 22)**, avec sélecteur de protocole intégré dans les profils serveur.
+            - Navigation, transferts de fichiers/dossiers, création de dossiers, renommage et suppression compatibles FTP/FTPS avec maintien de la protection anti-Path Traversal.
 
             ---
             - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`

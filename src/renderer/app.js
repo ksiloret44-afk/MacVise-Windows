@@ -357,6 +357,8 @@
     editingProfileId = p.id;
     $('formTitle').textContent = p.name;
     $('fName').value = p.name;
+    $('fProtocol').value = p.protocol || 'sftp';
+    $('ftpWarnBanner').classList.toggle('hidden', $('fProtocol').value !== 'ftp');
     $('fHost').value = p.host;
     $('fPort').value = p.port;
     $('fUser').value = p.username;
@@ -376,6 +378,8 @@
     editingProfileId = null;
     $('formTitle').textContent = 'Connexion SSH / SFTP';
     $('fName').value = '';
+    $('fProtocol').value = 'sftp';
+    $('ftpWarnBanner').classList.add('hidden');
     $('fHost').value = '';
     $('fPort').value = '22';
     $('fUser').value = 'root';
@@ -397,6 +401,12 @@
     $('pwdLabel').textContent = isKey ? 'Passphrase de la clé (optionnel)' : 'Mot de passe';
   }
   $('fAuth').addEventListener('change', syncAuthFields);
+  $('fProtocol').addEventListener('change', () => {
+    const proto = $('fProtocol').value;
+    $('ftpWarnBanner').classList.toggle('hidden', proto !== 'ftp');
+    if (proto === 'sftp' && $('fPort').value === '21') $('fPort').value = '22';
+    else if ((proto === 'ftp' || proto === 'ftps') && $('fPort').value === '22') $('fPort').value = '21';
+  });
   $('btnNewProfile').addEventListener('click', clearForm);
   $('btnPickKey').addEventListener('click', async () => {
     const chosen = await api.pickKeyFile();
@@ -407,6 +417,7 @@
     return {
       id: editingProfileId,
       name: $('fName').value.trim(),
+      protocol: $('fProtocol').value,
       host: $('fHost').value.trim(),
       port: Number($('fPort').value) || 22,
       username: $('fUser').value.trim(),

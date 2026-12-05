@@ -7,6 +7,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { shell } = require('electron');
 const { Client } = require('ssh2');
+const ftp = require('basic-ftp');
 const { validateProfile, isSafeFileName, slugifyRoomName } = require('./security');
 
 const CHAT_MSGS_DIR = '/tmp/.macvise_chat_msgs';
@@ -25,6 +26,8 @@ class SSHManager {
     this.conn = null;
     this.jumpConn = null;
     this.sftp = null;
+    this.ftpClient = null;
+    this.protocol = 'sftp';
     this.shell = null;
     this.activeProfile = null;
     this.tunnels = new Map();
@@ -36,7 +39,11 @@ class SSHManager {
   }
 
   isConnected() {
-    return Boolean(this.conn && this.sftp);
+    return Boolean((this.conn && this.sftp) || this.ftpClient);
+  }
+
+  isFTP() {
+    return this.protocol === 'ftp' || this.protocol === 'ftps';
   }
 
   _buildConnectConfig(host, port, username, authMethod, keyPath, secret, otpCode) {
@@ -99,6 +106,33 @@ class SSHManager {
     let secret = profileInput.password || '';
     if (!secret && profileInput.id) {
       secret = this.store.getProfileSecret(profileInput.id);
+    }
+
+    const proto = ['sftp', 'ftps', 'ftp'].includes(profileInput.protocol) ? profileInput.protocol : 'sftp';
+    this.protocol = proto;
+
+    if (proto === 'ftp' || proto === 'ftps') {
+      const client = new ftp.Client(20000);
+      await client.access({
+        host: profileInput.host.trim(),
+        port: Number(profileInput.port) || 21,
+        user: profileInput.username.trim(),
+        password: secret,
+        secure: proto === 'ftps',
+        secureOptions: { rejectUnauthorized: false }
+      });
+      this.ftpClient = client;
+      this.activeProfile = {
+        id: profileInput.id || '',
+        name: profileInput.name || `${profileInput.username}@${profileInput.host}`,
+        host: profileInput.host,
+        port: Number(profileInput.port) || 21,
+        username: profileInput.username,
+        protocol: proto
+      };
+      let homePath = '/';
+      try { homePath = await client.pwd() || '/'; } catch {}
+      return { profile: this.activeProfile, homePath };
     }
 
     const cfg = this._buildConnectConfig(
@@ -197,6 +231,7 @@ class SSHManager {
     }
     this.tunnels.clear();
     this.remoteForwardHandlers.clear();
+    if (this.ftpClient) { try { this.ftpClient.close(); } catch {} this.ftpClient = null; }
     if (this.shell) { try { this.shell.end(); } catch {} this.shell = null; }
     if (this.conn) { try { this.conn.end(); } catch {} this.conn = null; }
     if (this.jumpConn) { try { this.jumpConn.end(); } catch {} this.jumpConn = null; }
@@ -223,6 +258,26 @@ class SSHManager {
   // MARK: - SFTP (fichiers + dossiers récursifs + reprise + parallèle)
 
   listRemote(remotePath) {
+    if (this.ftpClient) {
+      return (async () => {
+        const target = remotePath || '/';
+        const list = await this.ftpClient.list(target);
+        const items = [];
+        for (const entry of list) {
+          if (!isSafeFileName(entry.name)) continue;
+          const isDir = entry.isDirectory;
+          items.push({
+            name: entry.name,
+            path: target === '/' ? `/${entry.name}` : `${target.replace(/\/+$/, '')}/${entry.name}`,
+            isDir,
+            size: entry.size || 0,
+            mtime: entry.modifiedAt ? entry.modifiedAt.getTime() : 0
+          });
+        }
+        items.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })));
+        return items;
+      })();
+    }
     return new Promise((resolve, reject) => {
       if (!this.sftp) return reject(new Error('SFTP non connecté'));
       const target = remotePath || '/';
@@ -266,6 +321,12 @@ class SSHManager {
   }
 
   async uploadFile(localPath, remotePath, transferId) {
+    if (this.ftpClient) {
+      await this.ftpClient.ensureDir(path.posix.dirname(remotePath));
+      await this.ftpClient.uploadFrom(localPath, remotePath);
+      this.emit('transfer:progress', { id: transferId, name: path.basename(localPath), direction: 'up', pct: 100, done: true });
+      return true;
+    }
     if (!this.sftp) throw new Error('SFTP non connecté');
     const settings = this.store.getSettings();
     const policy = settings.conflictPolicy || 'overwrite';
@@ -311,6 +372,15 @@ class SSHManager {
   }
 
   async downloadFile(remotePath, localPath, transferId) {
+    if (this.ftpClient) {
+      const baseName = path.posix.basename(String(remotePath || ''));
+      if (!isSafeFileName(baseName)) throw new Error(`Nom refusé par sécurité : ${baseName}`);
+      const resolvedDest = path.resolve(localPath);
+      if (path.basename(resolvedDest) !== baseName) throw new Error('Chemin local incohérent.');
+      await this.ftpClient.downloadTo(resolvedDest, remotePath);
+      this.emit('transfer:progress', { id: transferId, name: baseName, direction: 'down', pct: 100, done: true });
+      return true;
+    }
     if (!this.sftp) throw new Error('SFTP non connecté');
     const baseName = path.posix.basename(String(remotePath || ''));
     if (!isSafeFileName(baseName)) {
@@ -539,6 +609,7 @@ class SSHManager {
   }
 
   mkdirRemote(remotePath) {
+    if (this.ftpClient) return this.ftpClient.ensureDir(remotePath).then(() => true);
     return new Promise((resolve, reject) => {
       if (!this.sftp) return reject(new Error('SFTP non connecté'));
       this.sftp.mkdir(remotePath, (err) => (err ? reject(err) : resolve(true)));
@@ -546,6 +617,7 @@ class SSHManager {
   }
 
   renameRemote(oldPath, newPath) {
+    if (this.ftpClient) return this.ftpClient.rename(oldPath, newPath).then(() => true);
     return new Promise((resolve, reject) => {
       if (!this.sftp) return reject(new Error('SFTP non connecté'));
       this.sftp.rename(oldPath, newPath, (err) => (err ? reject(err) : resolve(true)));
@@ -553,6 +625,9 @@ class SSHManager {
   }
 
   deleteRemote(remotePath, isDir) {
+    if (this.ftpClient) {
+      return (isDir ? this.ftpClient.removeDir(remotePath) : this.ftpClient.remove(remotePath)).then(() => true);
+    }
     return new Promise((resolve, reject) => {
       if (!this.sftp) return reject(new Error('SFTP non connecté'));
       if (isDir) {

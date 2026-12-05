@@ -58,10 +58,21 @@
         <div class="section-box">
           <div class="section-label">SERVEUR</div>
           <div class="form-grid">
-            <div class="field">
-              <label>Nom du profil</label>
-              <input id="fName" type="text" placeholder="ex: Mon Serveur" />
+            <div class="field-row">
+              <div class="field grow">
+                <label>Protocole</label>
+                <select id="fProtocol" class="select-input">
+                  <option value="sftp">SSH / SFTP (port 22)</option>
+                  <option value="ftps">FTPS — FTP sécurisé TLS (port 21)</option>
+                  <option value="ftp">FTP classique — non chiffré (port 21)</option>
+                </select>
+              </div>
+              <div class="field grow">
+                <label>Nom du profil</label>
+                <input id="fName" type="text" placeholder="ex: Mon Serveur" />
+              </div>
             </div>
+            <div id="ftpWarnBanner" class="muted hidden" style="color:#fb923c">⚠️ FTP classique non chiffré — préférez FTPS (TLS) ou SFTP si disponible.</div>
             <div class="field-row">
               <div class="field grow">
                 <label>Hôte / Adresse IP</label>

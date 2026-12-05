@@ -123,6 +123,7 @@ class MacViseStore {
       host: (profile.host || '').trim(),
       port: Number(profile.port) || 22,
       username: (profile.username || '').trim(),
+      protocol: ['sftp', 'ftps', 'ftp'].includes(profile.protocol) ? profile.protocol : 'sftp',
       authMethod: profile.authMethod === 'key' ? 'key' : 'password',
       keyPath: (profile.keyPath || '').trim(),
       jumpHost: (profile.jumpHost || '').trim(),
