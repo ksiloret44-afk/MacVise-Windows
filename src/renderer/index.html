@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="cyberpunk">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MacVise</title>
+  <link rel="stylesheet" href="../../node_modules/xterm/css/xterm.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Écran de connexion & Profils -->
+  <div id="loginView" class="login-shell">
+    <aside class="login-sidebar">
+      <div class="brand">
+        <img src="../../assets/icon.png" alt="MacVise" class="brand-icon" />
+        <div>
+          <div class="brand-name">MacVise</div>
+          <div class="brand-sub" id="versionBadge">v1.0.0 · Windows</div>
+        </div>
+      </div>
+
+      <div class="side-header">
+        <span>SERVEURS ENREGISTRÉS</span>
+        <button id="btnNewProfile" class="icon-btn" title="Nouveau profil">+</button>
+      </div>
+      <div id="profilesList" class="profiles-list"></div>
+
+      <div class="side-footer">
+        <label class="small-label">Thème</label>
+        <select id="loginThemeSelect" class="select-input">
+          <option value="ocean">Ocean (Cyan)</option>
+          <option value="cyberpunk">Cyberpunk Neon</option>
+          <option value="matrix">Matrix (Vert)</option>
+          <option value="sunset">Sunset (Orange)</option>
+          <option value="midnight">Midnight (Indigo)</option>
+        </select>
+      </div>
+    </aside>
+
+    <main class="login-main">
+      <div class="login-card">
+        <h2 id="formTitle">Connexion SSH / SFTP</h2>
+        <p class="muted">Les mots de passe enregistrés sont chiffrés via Windows DPAPI.</p>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Nom du profil</label>
+            <input id="fName" type="text" placeholder="ex: Serveur Production" />
+          </div>
+          <div class="field-row">
+            <div class="field grow">
+              <label>Hôte / IP</label>
+              <input id="fHost" type="text" placeholder="ex: 192.168.1.42" />
+            </div>
+            <div class="field port-field">
+              <label>Port</label>
+              <input id="fPort" type="number" value="22" min="1" max="65535" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field grow">
+              <label>Utilisateur</label>
+              <input id="fUser" type="text" placeholder="root" value="root" />
+            </div>
+            <div class="field grow">
+              <label>Authentification</label>
+              <select id="fAuth" class="select-input">
+                <option value="password">Mot de passe</option>
+                <option value="key">Clé privée SSH</option>
+              </select>
+            </div>
+          </div>
+          <div class="field hidden" id="keyPathWrap">
+            <label>Fichier clé privée</label>
+            <div class="field-row">
+              <input id="fKeyPath" type="text" placeholder="~/.ssh/id_ed25519" class="grow" />
+              <button id="btnPickKey" class="btn-secondary" type="button">Parcourir…</button>
+            </div>
+          </div>
+          <div class="field">
+            <label id="pwdLabel">Mot de passe</label>
+            <input id="fPassword" type="password" placeholder="••••••••" />
+          </div>
+          <label class="checkbox-row">
+            <input id="fRemember" type="checkbox" checked />
+            <span>Mémoriser le mot de passe (chiffré Windows DPAPI)</span>
+          </label>
+        </div>
+
+        <div id="loginError" class="error-banner hidden"></div>
+
+        <div class="form-actions">
+          <button id="btnSaveProfile" class="btn-secondary" type="button">Enregistrer le profil</button>
+          <button id="btnConnect" class="btn-primary" type="button">Se connecter</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Espace connecté -->
+  <div id="workspaceView" class="workspace hidden">
+    <header class="topbar">
+      <div class="server-pill">
+        <span class="status-dot"></span>
+        <span id="connectedLabel">Connecté</span>
+      </div>
+
+      <nav class="tabs">
+        <button class="tab-btn active" data-tab="sftp">Explorateur SFTP</button>
+        <button class="tab-btn" data-tab="terminal">Console SSH</button>
+        <button class="tab-btn" data-tab="tunnels">Tunnels &amp; Proxy</button>
+        <button class="tab-btn" data-tab="chat">
+          💬 Chat <span id="chatUnreadBadge" class="badge hidden">0</span>
+        </button>
+      </nav>
+
+      <div class="topbar-right">
+        <select id="wsThemeSelect" class="select-input compact" title="Changer de thème">
+          <option value="ocean">Ocean</option>
+          <option value="cyberpunk">Cyberpunk</option>
+          <option value="matrix">Matrix</option>
+          <option value="sunset">Sunset</option>
+          <option value="midnight">Midnight</option>
+        </select>
+        <button id="btnDisconnect" class="btn-danger">Déconnexion</button>
+      </div>
+    </header>
+
+    <!-- Onglet SFTP -->
+    <section id="tab-sftp" class="tab-pane active">
+      <div class="sftp-split">
+        <!-- Panneau Local Windows -->
+        <div class="sftp-panel">
+          <div class="panel-bar">
+            <span class="panel-title">💻 Local (Windows)</span>
+            <div class="panel-actions">
+              <button id="btnLocalUp" class="mini-btn" title="Dossier parent">↑</button>
+              <button id="btnLocalRefresh" class="mini-btn" title="Actualiser">⟳</button>
+              <button id="btnUpload" class="mini-btn accent" title="Envoyer vers le serveur">Upload →</button>
+            </div>
+          </div>
+          <div class="path-bar">
+            <input id="localPathInput" type="text" />
+          </div>
+          <div class="file-list" id="localFileList"></div>
+        </div>
+
+        <!-- Panneau Distant SSH -->
+        <div class="sftp-panel">
+          <div class="panel-bar">
+            <span class="panel-title">🌐 Serveur distant</span>
+            <div class="panel-actions">
+              <button id="btnRemoteUp" class="mini-btn" title="Dossier parent">↑</button>
+              <button id="btnRemoteRefresh" class="mini-btn" title="Actualiser">⟳</button>
+              <button id="btnRemoteMkdir" class="mini-btn" title="Nouveau dossier">+ Dossier</button>
+              <button id="btnRemoteDelete" class="mini-btn danger" title="Supprimer">Suppr.</button>
+              <button id="btnDownload" class="mini-btn accent" title="Télécharger vers Windows">← Download</button>
+            </div>
+          </div>
+          <div class="path-bar">
+            <input id="remotePathInput" type="text" />
+          </div>
+          <div class="file-list" id="remoteFileList"></div>
+        </div>
+      </div>
+
+      <div id="transferBar" class="transfer-bar hidden">
+        <span id="transferText">Transfert…</span>
+        <div class="progress-track"><div id="transferFill" class="progress-fill"></div></div>
+      </div>
+    </section>
+
+    <!-- Onglet Terminal SSH -->
+    <section id="tab-terminal" class="tab-pane">
+      <div id="terminalContainer" class="terminal-wrap"></div>
+    </section>
+
+    <!-- Onglet Tunnels -->
+    <section id="tab-tunnels" class="tab-pane">
+      <div class="tunnels-wrap">
+        <div class="tunnel-form">
+          <h3>Nouveau tunnel local (-L)</h3>
+          <div class="field-row">
+            <input id="tName" type="text" placeholder="Nom (ex: Base de données)" class="grow" />
+            <input id="tLocalPort" type="number" placeholder="Port local (ex: 5432)" value="8080" style="width:140px" />
+            <input id="tRemoteHost" type="text" placeholder="Hôte distant" value="127.0.0.1" style="width:150px" />
+            <input id="tRemotePort" type="number" placeholder="Port distant" value="80" style="width:130px" />
+            <button id="btnAddTunnel" class="btn-primary">Démarrer</button>
+          </div>
+        </div>
+        <div id="tunnelsList" class="tunnels-list"></div>
+      </div>
+    </section>
+
+    <!-- Onglet Chat Serveur (design fidèle au site + groupes) -->
+    <section id="tab-chat" class="tab-pane">
+      <div class="chat-layout">
+        <aside class="chat-sidebar">
+          <div class="chat-side-head">
+            <span>GROUPES</span>
+            <button id="btnNewRoom" class="icon-btn" title="Créer un groupe">+</button>
+          </div>
+          <div id="chatRoomsList" class="chat-rooms"></div>
+
+          <div class="chat-side-head" style="margin-top:14px">
+            <span id="onlineTitle">EN LIGNE (0)</span>
+          </div>
+          <div id="chatPeersList" class="chat-peers"></div>
+
+          <div class="chat-nick-box">
+            <label class="small-label">Mon pseudo :</label>
+            <input id="chatNickInput" type="text" placeholder="Pseudo" />
+          </div>
+        </aside>
+
+        <div class="chat-main">
+          <div class="chat-header">
+            <strong id="activeRoomTitle"># Général</strong>
+            <span class="muted">Chiffré de bout en bout via SSH · Compatible Mac &amp; Windows</span>
+          </div>
+          <div id="chatMessages" class="chat-messages"></div>
+          <div class="chat-composer">
+            <button id="btnSharePath" class="mini-btn" title="Partager mon dossier SFTP courant">📁</button>
+            <input id="chatInput" type="text" placeholder="Écrire un message dans # Général…" />
+            <button id="btnSendChat" class="btn-send" title="Envoyer">↑</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modale Assistant de premier lancement -->
+  <div id="onboardingModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="brand" style="margin-bottom:14px">
+        <img src="../../assets/icon.png" alt="MacVise" class="brand-icon" />
+        <div>
+          <div class="brand-name">Bienvenue dans MacVise</div>
+          <div class="brand-sub">Édition Windows · Prêt en quelques secondes</div>
+        </div>
+      </div>
+      <p class="muted" style="margin-bottom:16px">
+        Choisissez votre thème préféré et votre pseudo pour le chat d'équipe chiffré SSH.
+      </p>
+      <div class="field" style="margin-bottom:12px">
+        <label>Thème de l'interface</label>
+        <select id="obTheme" class="select-input">
+          <option value="ocean">Ocean (Cyan)</option>
+          <option value="cyberpunk" selected>Cyberpunk Neon</option>
+          <option value="matrix">Matrix (Vert)</option>
+          <option value="sunset">Sunset (Orange)</option>
+          <option value="midnight">Midnight (Indigo)</option>
+        </select>
+      </div>
+      <div class="field" style="margin-bottom:18px">
+        <label>Votre pseudo (Chat d'équipe)</label>
+        <input id="obNick" type="text" placeholder="Votre prénom ou pseudo" />
+      </div>
+      <div class="form-actions">
+        <button id="btnFinishOnboarding" class="btn-primary">Commencer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Création de groupe Chat -->
+  <div id="newRoomModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3>Créer un groupe de discussion</h3>
+      <p class="muted" style="margin:6px 0 14px">Visible instantanément par tous les membres connectés sur ce serveur (Mac &amp; Windows).</p>
+      <div class="field" style="margin-bottom:16px">
+        <label>Nom du groupe</label>
+        <input id="newRoomName" type="text" placeholder="ex: Backend, Déploiement, Bugs…" />
+      </div>
+      <div class="form-actions">
+        <button id="btnCancelRoom" class="btn-secondary">Annuler</button>
+        <button id="btnConfirmRoom" class="btn-primary">Créer le groupe</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../../node_modules/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/xterm-addon-fit/lib/xterm-addon-fit.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

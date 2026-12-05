@@ -1,0 +1,61 @@
+name: Build MacVise Windows (.exe)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Windows Installer & Portable (.exe)
+        run: npm run dist
+
+      - name: Compute SHA-256 checksums
+        id: sha
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\MacVise-*-Windows-Setup.exe | Select-Object -First 1
+          $portable = Get-ChildItem dist\MacVise-*-Windows-Portable.exe | Select-Object -First 1
+          $shaSetup = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
+          $shaPort = (Get-FileHash $portable.FullName -Algorithm SHA256).Hash.ToLower()
+          "setup_name=$($setup.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "portable_name=$($portable.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha_setup=$shaSetup" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "sha_portable=$shaPort" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
+          name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
+          body: |
+            ### Nouveautés
+            - Première version officielle de **MacVise pour Windows** (64-bit, installeur `.exe` et version portable `.exe`).
+            - Client SSH/SFTP double panneau avec transferts suivis, terminal couleur intégré (`xterm.js`) et tunnels locaux (`-L`).
+            - Chiffrement des mots de passe via Windows DPAPI (`safeStorage`), vérification `known_hosts` et protection anti-Path Traversal SFTP.
+            - Chat d'équipe chiffré SSH avec groupes de discussion (`# Général`, `# Développeurs`, groupes personnalisés), 100 % compatible avec MacVise macOS.
+            - Cinq thèmes complets (Ocean, Cyberpunk Neon, Matrix, Sunset, Midnight) et assistant de premier lancement.
+
+            ---
+            - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`
+            - `${{ steps.sha.outputs.portable_name }}` — `SHA256: ${{ steps.sha.outputs.sha_portable }}`
+          files: |
+            dist/MacVise-*-Windows-Setup.exe
+            dist/MacVise-*-Windows-Portable.exe
