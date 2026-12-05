@@ -349,6 +349,15 @@
     } else if (val === 'matrix' && window.launchMatrixRain) {
       $('profileSearch').value = '';
       window.launchMatrixRain();
+    } else if ((val === 'maman' || val === 'jordan') && window.launchMomJordan) {
+      $('profileSearch').value = '';
+      window.launchMomJordan();
+    } else if (val === 'mars' && window.launchMarsRover) {
+      $('profileSearch').value = '';
+      window.launchMarsRover();
+    } else if (val === 'hacker' && window.launchHackerHollywood) {
+      $('profileSearch').value = '';
+      window.launchHackerHollywood('MAINFRAME');
     }
     renderProfiles();
   });
@@ -450,6 +459,16 @@
 
   async function doConnect() {
     const p = collectFormProfile();
+    const hLower = (p.host || '').trim().toLowerCase();
+    if (['hacktheplanet', '42', 'mainframe', 'gibson', 'matrix'].includes(hLower) && window.launchHackerHollywood) {
+      return window.launchHackerHollywood(p.host);
+    }
+    if (['mars', 'nasa', 'apollo', 'space'].includes(hLower) && window.launchMarsRover) {
+      return window.launchMarsRover();
+    }
+    if (['maman', 'jordan'].includes(hLower) && window.launchMomJordan) {
+      return window.launchMomJordan();
+    }
     if (!p.host || !p.username) return showLoginError('Veuillez saisir un hôte et un utilisateur.');
     hideLoginError();
     $('btnConnect').disabled = true;

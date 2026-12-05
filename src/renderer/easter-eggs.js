@@ -112,4 +112,126 @@
     const close = () => { clearInterval(loop); window.removeEventListener('keydown', onKey); overlay.remove(); };
     document.getElementById('snakeClose').addEventListener('click', close);
   };
+
+  window.launchHackerHollywood = function (hostLabel) {
+    if (document.getElementById('hackerOverlay')) return;
+    const overlay = document.createElement('div');
+    overlay.id = 'hackerOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,8,0,0.92);display:flex;align-items:center;justify-content:center;font-family:Consolas,monospace;color:#24e652;';
+    overlay.innerHTML = `
+      <div style="width:620px;max-width:92vw;background:#030c03;border:2px solid #24e652;border-radius:12px;padding:20px;box-shadow:0 0 40px rgba(36,230,82,0.35);">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+          <strong>💀 MAINFRAME INFILTRATION — ${String(hostLabel || 'GIBSON').toUpperCase()}</strong>
+          <button id="hackClose" style="background:none;border:none;color:#f87171;cursor:pointer;font-size:16px">✕</button>
+        </div>
+        <pre id="hackLog" style="height:210px;overflow:auto;background:#010601;padding:12px;border:1px solid #14532d;border-radius:8px;font-size:12px;margin:0 0 12px 0"></pre>
+        <div style="height:10px;background:#0a260a;border-radius:999px;overflow:hidden"><div id="hackBar" style="height:100%;width:0%;background:#24e652;transition:width 0.2s"></div></div>
+        <div id="hackStatus" style="margin-top:10px;font-weight:700;text-align:center">BYPASSING GIBSON FIREWALL…</div>
+      </div>`;
+    document.body.appendChild(overlay);
+
+    const lines = [
+      '> Initializing quantum SSH bypass…',
+      '> Spoofing MAC address: DE:AD:BE:EF:42:00',
+      '> Craking 4096-bit RSA key with floppy disk…',
+      '> Injecting mainframe payload into /dev/coffee…',
+      '> Bypassing FBI/CIA/NASA triple firewall [OK]',
+      '> Downloading secret_cat_memes.tar.gz (99.9%)…',
+      '> ACCESS GRANTED — Welcome, Zero Cool.'
+    ];
+    let i = 0;
+    const logEl = document.getElementById('hackLog');
+    const barEl = document.getElementById('hackBar');
+    const stEl = document.getElementById('hackStatus');
+    const t = setInterval(() => {
+      if (i < lines.length) {
+        logEl.textContent += (i ? '\n' : '') + lines[i];
+        logEl.scrollTop = logEl.scrollHeight;
+        i++;
+        barEl.style.width = `${Math.round((i / lines.length) * 100)}%`;
+        if (i === lines.length) stEl.textContent = '✅ ACCESS GRANTED (Cliquez ✕ ou Échap)';
+      } else {
+        clearInterval(t);
+      }
+    }, 420);
+    const close = () => { clearInterval(t); window.removeEventListener('keydown', esc); overlay.remove(); };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', esc);
+    document.getElementById('hackClose').addEventListener('click', close);
+  };
+
+  window.launchMarsRover = function () {
+    if (document.getElementById('marsOverlay')) return;
+    const replies = [
+      '🤖 Perseverance : « Reçu 5/5 ! J’ai encore les roues pleines de poussière rouge. »',
+      '📡 Houston : « On a trouvé un vieux câble RJ45 Cat5 dans le cratère Jezero ! » 🔌',
+      '🛸 Alerte Radar : « Objet non identifié repéré… ah non, c’est juste un caillou. »',
+      '🌡️ Météo Mars : « -63 °C, léger vent solaire. Pense à ta petite laine ! »',
+      '📶 Wi-Fi Martien : « Mot de passe récupéré : redplanet42 (1 barre de réseau). »',
+      '📸 Perseverance : « Selfie envoyé vers la Terre — arrivée prévue dans 14 min 22 s ! »'
+    ];
+    let idx = 0;
+    const overlay = document.createElement('div');
+    overlay.id = 'marsOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,5,2,0.88);display:flex;align-items:center;justify-content:center;font-family:Consolas,monospace;color:#ffe6d5;';
+    overlay.innerHTML = `
+      <div style="width:560px;max-width:92vw;background:#1c0a04;border:2px solid #fb923c;border-radius:14px;padding:20px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+          <strong>🚀 SSH Deep Space Network — Perseverance (Mars)</strong>
+          <button id="marsClose" style="background:none;border:none;color:#fb923c;cursor:pointer;font-size:16px">✕</button>
+        </div>
+        <div style="font-size:11.5px;color:#fdba74;margin-bottom:10px">Distance : 225 000 000 km · Ping : 862 000 ms · Liaison DSN active</div>
+        <pre id="marsLog" style="height:170px;overflow:auto;background:#0e0401;padding:12px;border:1px solid #7c2d12;border-radius:8px;font-size:12px;white-space:pre-wrap;">📡 Liaison établie avec Perseverance (Cratère Jezero)…</pre>
+        <div style="display:flex;gap:8px;margin-top:10px">
+          <button id="marsPing" style="flex:1;background:#fb923c;color:#1c0a04;border:none;border-radius:8px;padding:8px;font-weight:700;cursor:pointer">Envoyer une commande au Rover 📡</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    document.getElementById('marsPing').addEventListener('click', () => {
+      const log = document.getElementById('marsLog');
+      log.textContent += '\n\n' + replies[idx % replies.length];
+      idx++;
+      log.scrollTop = log.scrollHeight;
+    });
+    const close = () => { window.removeEventListener('keydown', esc); overlay.remove(); };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', esc);
+    document.getElementById('marsClose').addEventListener('click', close);
+  };
+
+  window.launchMomJordan = function () {
+    if (document.getElementById('momOverlay')) return;
+    const quotes = [
+      '« T’as pensé à manger des légumes ce midi ? Pas que des pâtes j’espère ! » 🥦🍝',
+      '« Prends une veste en sortant, le vent est traître aujourd’hui ! » 🧥🌬️',
+      '« J’ai cliqué sur un bouton et Internet a disparu sur l’ordi du salon, tu pourras regarder ? » 🖥️😅',
+      '« Arrête de pirater la NASA et appelle ta mère, ça fait 3 jours ! » 📞❤️',
+      '« Bois de l’eau, le café c’est pas de l’hydratation Jordan ! » 💧☕',
+      '« Bisous mon chéri, je suis trop fière de toi même si je comprends rien à tes écrans verts ! » 💕🟢'
+    ];
+    let q = 0;
+    const overlay = document.createElement('div');
+    overlay.id = 'momOverlay';
+    overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(16,4,22,0.86);display:flex;align-items:center;justify-content:center;';
+    overlay.innerHTML = `
+      <div style="width:480px;max-width:92vw;background:#1e0b26;border:2px solid #ff38d1;border-radius:16px;padding:22px;text-align:center;color:#faeaff;">
+        <div style="font-size:34px;margin-bottom:6px">💐❤️</div>
+        <h3 style="margin-bottom:6px">Coucou Jordan, c’est maman !</h3>
+        <div style="font-family:Consolas,monospace;font-size:11px;color:#ff8ae6;margin-bottom:14px">maman@maison:~$ ssh -p 22 jordan@pc-windows --force-bisou</div>
+        <p id="momQuote" style="font-size:14px;line-height:1.5;background:rgba(255,56,209,0.12);padding:14px;border-radius:10px;margin-bottom:16px">${quotes[0]}</p>
+        <div style="display:flex;gap:8px;justify-content:center">
+          <button id="momNext" style="background:#ff38d1;color:#051014;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer">Un autre message 💌</button>
+          <button id="momClose" style="background:#331542;color:#fff;border:1px solid #ff38d1;border-radius:8px;padding:8px 14px;cursor:pointer">Bisous maman</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    document.getElementById('momNext').addEventListener('click', () => {
+      q = (q + 1) % quotes.length;
+      document.getElementById('momQuote').textContent = quotes[q];
+    });
+    const close = () => { window.removeEventListener('keydown', esc); overlay.remove(); };
+    const esc = (e) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', esc);
+    document.getElementById('momClose').addEventListener('click', close);
+  };
 })();

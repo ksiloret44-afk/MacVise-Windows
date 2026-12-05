@@ -46,11 +46,8 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
           name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
           body: |
-            ### Nouveautés & Parité macOS
-            - Ajout du **tiroir inférieur à 3 onglets** sous l'Explorateur SFTP/FTP, identique à la version macOS :
-              - **Transferts** : suivi en direct de tous les uploads/downloads avec barres de progression et statut.
-              - **Console SSH rapide** : exécution immédiate de commandes dans le dossier distant courant sans quitter l'explorateur.
-              - **Journal SFTP** : historique horodaté en temps réel des connexions SSH/SFTP/FTPS/FTP, transferts et sauvegardes automatiques.
+            ### Nouveautés
+            - Parité complète des fonctionnalités bonus et Easter Eggs entre **MacVise macOS** et **MacVise Windows** (6/6).
 
             ---
             - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`
