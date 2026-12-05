@@ -211,14 +211,22 @@ class SSHManager {
   downloadFile(remotePath, localPath, transferId) {
     return new Promise((resolve, reject) => {
       if (!this.sftp) return reject(new Error('SFTP non connecté'));
-      this.sftp.fastGet(remotePath, localPath, {
+      const baseName = path.posix.basename(String(remotePath || ''));
+      if (!isSafeFileName(baseName)) {
+        return reject(new Error(`Nom de fichier distant refusé par sécurité (anti-Path Traversal) : ${baseName}`));
+      }
+      const resolvedDest = path.resolve(localPath);
+      if (path.basename(resolvedDest) !== baseName) {
+        return reject(new Error('Chemin de destination local incohérent avec le nom du fichier distant.'));
+      }
+      this.sftp.fastGet(remotePath, resolvedDest, {
         step: (transferred, _chunk, total) => {
           const pct = total > 0 ? Math.min(100, Math.round((transferred / total) * 100)) : 100;
-          this.emit('transfer:progress', { id: transferId, name: path.basename(remotePath), direction: 'down', pct });
+          this.emit('transfer:progress', { id: transferId, name: baseName, direction: 'down', pct });
         }
       }, (err) => {
         if (err) return reject(err);
-        this.emit('transfer:progress', { id: transferId, name: path.basename(remotePath), direction: 'down', pct: 100, done: true });
+        this.emit('transfer:progress', { id: transferId, name: baseName, direction: 'down', pct: 100, done: true });
         resolve(true);
       });
     });

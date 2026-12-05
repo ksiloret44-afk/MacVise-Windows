@@ -30,12 +30,10 @@ class MacViseStore {
 
   encryptSecret(plain) {
     if (!plain) return '';
-    try {
-      if (safeStorage && safeStorage.isEncryptionAvailable()) {
-        return 'dpapi:' + safeStorage.encryptString(plain).toString('base64');
-      }
-    } catch {}
-    return 'b64:' + Buffer.from(plain, 'utf8').toString('base64');
+    if (!safeStorage || !safeStorage.isEncryptionAvailable()) {
+      throw new Error('Chiffrement Windows DPAPI indisponible : sauvegarde du mot de passe refusée par sécurité.');
+    }
+    return 'dpapi:' + safeStorage.encryptString(plain).toString('base64');
   }
 
   decryptSecret(stored) {
@@ -43,9 +41,6 @@ class MacViseStore {
     try {
       if (stored.startsWith('dpapi:') && safeStorage && safeStorage.isEncryptionAvailable()) {
         return safeStorage.decryptString(Buffer.from(stored.slice(6), 'base64'));
-      }
-      if (stored.startsWith('b64:')) {
-        return Buffer.from(stored.slice(4), 'base64').toString('utf8');
       }
     } catch {}
     return '';
