@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" data-theme="cyberpunk">
+<html lang="fr" data-theme="obsidian" data-appearance="dark">
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;" />
@@ -9,96 +9,116 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <!-- Écran de connexion & Profils -->
+  <!-- Écran de connexion & Profils (miroir macOS) -->
   <div id="loginView" class="login-shell">
     <aside class="login-sidebar">
       <div class="brand">
         <img src="../../assets/icon.png" alt="MacVise" class="brand-icon" />
         <div>
           <div class="brand-name">MacVise</div>
-          <div class="brand-sub" id="versionBadge">v1.0.0 · Windows</div>
+          <div class="brand-sub" id="versionBadge">v1.0.2 · Windows</div>
         </div>
       </div>
 
+      <div class="search-wrap">
+        <input id="profileSearch" type="text" placeholder="🔍 Rechercher un serveur…" />
+      </div>
+
       <div class="side-header">
-        <span>SERVEURS ENREGISTRÉS</span>
-        <button id="btnNewProfile" class="icon-btn" title="Nouveau profil">+</button>
+        <span>PROFILS SERVEURS</span>
+        <button id="btnNewProfile" class="icon-btn" title="Nouveau serveur">+</button>
       </div>
       <div id="profilesList" class="profiles-list"></div>
 
-      <div class="side-footer">
-        <label class="small-label">Thème</label>
-        <select id="loginThemeSelect" class="select-input">
-          <option value="ocean">Ocean (Cyan)</option>
-          <option value="cyberpunk">Cyberpunk Neon</option>
-          <option value="matrix">Matrix (Vert)</option>
-          <option value="sunset">Sunset (Orange)</option>
-          <option value="midnight">Midnight (Indigo)</option>
-        </select>
+      <div class="side-footer-actions">
+        <button id="btnOpenWizard" class="side-action-btn" title="Relancer l'assistant">✨ Assistant</button>
+        <button id="btnOpenSettingsLogin" class="side-action-btn" title="Réglages">⚙️ Réglages</button>
+        <button id="btnCheckUpdateLogin" class="side-action-btn" title="Vérifier les mises à jour">⬇️ MAJ</button>
       </div>
     </aside>
 
     <main class="login-main">
       <div class="login-card">
-        <h2 id="formTitle">Connexion SSH / SFTP</h2>
-        <p class="muted">Les mots de passe enregistrés sont chiffrés via Windows DPAPI.</p>
+        <div class="login-card-head">
+          <div>
+            <h2 id="formTitle">Connexion SSH / SFTP</h2>
+            <p class="muted">Client SSH/SFTP sécurisé · Chiffrement natif Windows DPAPI</p>
+          </div>
+          <div class="color-dots" id="colorDots">
+            <button type="button" class="cdot active" data-color="cyan" style="background:#38bdf8" title="Cyan"></button>
+            <button type="button" class="cdot" data-color="green" style="background:#22c55e" title="Vert"></button>
+            <button type="button" class="cdot" data-color="pink" style="background:#ff38d1" title="Rose"></button>
+            <button type="button" class="cdot" data-color="orange" style="background:#fb923c" title="Orange"></button>
+            <button type="button" class="cdot" data-color="purple" style="background:#a855f7" title="Violet"></button>
+            <button type="button" class="cdot" data-color="red" style="background:#ef4444" title="Rouge"></button>
+          </div>
+        </div>
 
-        <div class="form-grid">
-          <div class="field">
-            <label>Nom du profil</label>
-            <input id="fName" type="text" placeholder="ex: Serveur Production" />
-          </div>
-          <div class="field-row">
-            <div class="field grow">
-              <label>Hôte / IP</label>
-              <input id="fHost" type="text" placeholder="ex: 192.168.1.42" />
+        <div class="section-box">
+          <div class="section-label">SERVEUR</div>
+          <div class="form-grid">
+            <div class="field">
+              <label>Nom du profil</label>
+              <input id="fName" type="text" placeholder="ex: Mon Serveur" />
             </div>
-            <div class="field port-field">
-              <label>Port</label>
-              <input id="fPort" type="number" value="22" min="1" max="65535" />
-            </div>
-          </div>
-          <div class="field-row">
-            <div class="field grow">
-              <label>Utilisateur</label>
-              <input id="fUser" type="text" placeholder="root" value="root" />
-            </div>
-            <div class="field grow">
-              <label>Authentification</label>
-              <select id="fAuth" class="select-input">
-                <option value="password">Mot de passe</option>
-                <option value="key">Clé privée SSH</option>
-              </select>
-            </div>
-          </div>
-          <div class="field hidden" id="keyPathWrap">
-            <label>Fichier clé privée</label>
             <div class="field-row">
-              <input id="fKeyPath" type="text" placeholder="~/.ssh/id_ed25519" class="grow" />
-              <button id="btnPickKey" class="btn-secondary" type="button">Parcourir…</button>
+              <div class="field grow">
+                <label>Hôte / Adresse IP</label>
+                <input id="fHost" type="text" placeholder="ex: 192.168.1.42" />
+              </div>
+              <div class="field port-field">
+                <label>Port</label>
+                <input id="fPort" type="number" value="22" min="1" max="65535" />
+              </div>
             </div>
           </div>
-          <div class="field">
-            <label id="pwdLabel">Mot de passe</label>
-            <input id="fPassword" type="password" placeholder="••••••••" />
+        </div>
+
+        <div class="section-box">
+          <div class="section-label">AUTHENTIFICATION</div>
+          <div class="form-grid">
+            <div class="field-row">
+              <div class="field grow">
+                <label>Utilisateur</label>
+                <input id="fUser" type="text" placeholder="root" value="root" />
+              </div>
+              <div class="field grow">
+                <label>Méthode</label>
+                <select id="fAuth" class="select-input">
+                  <option value="password">Mot de passe</option>
+                  <option value="key">Clé privée SSH</option>
+                </select>
+              </div>
+            </div>
+            <div class="field hidden" id="keyPathWrap">
+              <label>Clé privée SSH</label>
+              <div class="field-row">
+                <input id="fKeyPath" type="text" placeholder="~/.ssh/id_ed25519" class="grow" />
+                <button id="btnPickKey" class="btn-secondary" type="button">Parcourir…</button>
+              </div>
+            </div>
+            <div class="field">
+              <label id="pwdLabel">Mot de passe</label>
+              <input id="fPassword" type="password" placeholder="••••••••" />
+            </div>
+            <label class="checkbox-row">
+              <input id="fRemember" type="checkbox" checked />
+              <span>Mémoriser le mot de passe (chiffré Windows DPAPI)</span>
+            </label>
           </div>
-          <label class="checkbox-row">
-            <input id="fRemember" type="checkbox" checked />
-            <span>Mémoriser le mot de passe (chiffré Windows DPAPI)</span>
-          </label>
         </div>
 
         <div id="loginError" class="error-banner hidden"></div>
 
         <div class="form-actions">
-          <button id="btnSaveProfile" class="btn-secondary" type="button">Enregistrer le profil</button>
+          <button id="btnSaveProfile" class="btn-secondary" type="button">Enregistrer</button>
           <button id="btnConnect" class="btn-primary" type="button">Se connecter</button>
         </div>
       </div>
     </main>
   </div>
 
-  <!-- Espace connecté -->
+  <!-- Espace connecté (miroir exact de la barre macOS) -->
   <div id="workspaceView" class="workspace hidden">
     <header class="topbar">
       <div class="server-pill">
@@ -108,26 +128,23 @@
 
       <nav class="tabs">
         <button class="tab-btn active" data-tab="sftp">Explorateur SFTP</button>
+        <span class="tab-sep"></span>
         <button class="tab-btn" data-tab="terminal">Console SSH</button>
+        <span class="tab-sep"></span>
         <button class="tab-btn" data-tab="tunnels">Tunnels &amp; Proxy</button>
+        <span class="tab-sep"></span>
         <button class="tab-btn" data-tab="chat">
           💬 Chat <span id="chatUnreadBadge" class="badge hidden">0</span>
         </button>
       </nav>
 
       <div class="topbar-right">
-        <select id="wsThemeSelect" class="select-input compact" title="Changer de thème">
-          <option value="ocean">Ocean</option>
-          <option value="cyberpunk">Cyberpunk</option>
-          <option value="matrix">Matrix</option>
-          <option value="sunset">Sunset</option>
-          <option value="midnight">Midnight</option>
-        </select>
-        <button id="btnDisconnect" class="btn-danger">Déconnexion</button>
+        <button id="btnOpenSettingsWs" class="top-icon-btn" title="Réglages">⚙️</button>
+        <button id="btnDisconnect" class="btn-disconnect">Déconnexion</button>
       </div>
     </header>
 
-    <!-- Onglet SFTP -->
+    <!-- Onglet Explorateur SFTP -->
     <section id="tab-sftp" class="tab-pane active">
       <div class="sftp-split">
         <!-- Panneau Local Windows -->
@@ -136,12 +153,19 @@
             <span class="panel-title">💻 Local (Windows)</span>
             <div class="panel-actions">
               <button id="btnLocalUp" class="mini-btn" title="Dossier parent">↑</button>
+              <button id="btnLocalHome" class="mini-btn" title="Dossier utilisateur">🏠</button>
               <button id="btnLocalRefresh" class="mini-btn" title="Actualiser">⟳</button>
+              <button id="btnLocalHidden" class="mini-btn" title="Afficher/masquer les fichiers cachés">👁</button>
               <button id="btnUpload" class="mini-btn accent" title="Envoyer vers le serveur">Upload →</button>
             </div>
           </div>
           <div class="path-bar">
             <input id="localPathInput" type="text" />
+          </div>
+          <div class="table-head">
+            <span>Nom</span>
+            <span class="right">Taille</span>
+            <span class="right">Modifié</span>
           </div>
           <div class="file-list" id="localFileList"></div>
         </div>
@@ -152,14 +176,23 @@
             <span class="panel-title">🌐 Serveur distant</span>
             <div class="panel-actions">
               <button id="btnRemoteUp" class="mini-btn" title="Dossier parent">↑</button>
+              <button id="btnRemoteHome" class="mini-btn" title="Dossier home">🏠</button>
               <button id="btnRemoteRefresh" class="mini-btn" title="Actualiser">⟳</button>
+              <button id="btnRemoteHidden" class="mini-btn" title="Afficher/masquer les fichiers cachés">👁</button>
+              <button id="btnRemotePreview" class="mini-btn" title="Aperçu rapide du fichier">Aperçu</button>
               <button id="btnRemoteMkdir" class="mini-btn" title="Nouveau dossier">+ Dossier</button>
+              <button id="btnRemoteRename" class="mini-btn" title="Renommer">Renom.</button>
               <button id="btnRemoteDelete" class="mini-btn danger" title="Supprimer">Suppr.</button>
               <button id="btnDownload" class="mini-btn accent" title="Télécharger vers Windows">← Download</button>
             </div>
           </div>
           <div class="path-bar">
             <input id="remotePathInput" type="text" />
+          </div>
+          <div class="table-head">
+            <span>Nom</span>
+            <span class="right">Taille</span>
+            <span class="right">Modifié</span>
           </div>
           <div class="file-list" id="remoteFileList"></div>
         </div>
@@ -171,9 +204,18 @@
       </div>
     </section>
 
-    <!-- Onglet Terminal SSH -->
+    <!-- Onglet Console SSH + Snippets -->
     <section id="tab-terminal" class="tab-pane">
-      <div id="terminalContainer" class="terminal-wrap"></div>
+      <div class="terminal-split">
+        <div id="terminalContainer" class="terminal-wrap"></div>
+        <aside class="snippets-panel">
+          <div class="side-header">
+            <span>COMMANDES RAPIDES</span>
+            <button id="btnAddSnippet" class="icon-btn" title="Ajouter une commande">+</button>
+          </div>
+          <div id="snippetsList" class="snippets-list"></div>
+        </aside>
+      </div>
     </section>
 
     <!-- Onglet Tunnels -->
@@ -183,9 +225,9 @@
           <h3>Nouveau tunnel local (-L)</h3>
           <div class="field-row">
             <input id="tName" type="text" placeholder="Nom (ex: Base de données)" class="grow" />
-            <input id="tLocalPort" type="number" placeholder="Port local (ex: 5432)" value="8080" style="width:140px" />
+            <input id="tLocalPort" type="number" placeholder="Port local" value="8080" style="width:120px" />
             <input id="tRemoteHost" type="text" placeholder="Hôte distant" value="127.0.0.1" style="width:150px" />
-            <input id="tRemotePort" type="number" placeholder="Port distant" value="80" style="width:130px" />
+            <input id="tRemotePort" type="number" placeholder="Port distant" value="80" style="width:120px" />
             <button id="btnAddTunnel" class="btn-primary">Démarrer</button>
           </div>
         </div>
@@ -193,7 +235,7 @@
       </div>
     </section>
 
-    <!-- Onglet Chat Serveur (design fidèle au site + groupes) -->
+    <!-- Onglet Chat Serveur (identique à MacVise macOS v2.2.4) -->
     <section id="tab-chat" class="tab-pane">
       <div class="chat-layout">
         <aside class="chat-sidebar">
@@ -221,44 +263,137 @@
           </div>
           <div id="chatMessages" class="chat-messages"></div>
           <div class="chat-composer">
-            <button id="btnSharePath" class="mini-btn" title="Partager mon dossier SFTP courant">📁</button>
-            <input id="chatInput" type="text" placeholder="Écrire un message dans # Général…" />
-            <button id="btnSendChat" class="btn-send" title="Envoyer">↑</button>
+            <button id="btnSharePath" class="composer-icon-btn" title="Partager mon dossier SFTP courant">📁</button>
+            <div class="composer-pill">
+              <input id="chatInput" type="text" placeholder="Message dans # Général…" />
+              <button id="btnSendChat" class="btn-send" title="Envoyer">↑</button>
+            </div>
           </div>
         </div>
       </div>
     </section>
   </div>
 
-  <!-- Modale Assistant de premier lancement -->
+  <!-- Assistant de premier lancement en 3 étapes (miroir macOS) -->
   <div id="onboardingModal" class="modal-backdrop hidden">
-    <div class="modal-card">
+    <div class="modal-card wizard-card">
       <div class="brand" style="margin-bottom:14px">
         <img src="../../assets/icon.png" alt="MacVise" class="brand-icon" />
         <div>
           <div class="brand-name">Bienvenue dans MacVise</div>
-          <div class="brand-sub">Édition Windows · Prêt en quelques secondes</div>
+          <div class="brand-sub">Configuration rapide en 3 étapes</div>
         </div>
       </div>
-      <p class="muted" style="margin-bottom:16px">
-        Choisissez votre thème préféré et votre pseudo pour le chat d'équipe chiffré SSH.
-      </p>
-      <div class="field" style="margin-bottom:12px">
-        <label>Thème de l'interface</label>
-        <select id="obTheme" class="select-input">
-          <option value="ocean">Ocean (Cyan)</option>
-          <option value="cyberpunk" selected>Cyberpunk Neon</option>
-          <option value="matrix">Matrix (Vert)</option>
-          <option value="sunset">Sunset (Orange)</option>
-          <option value="midnight">Midnight (Indigo)</option>
-        </select>
+
+      <div class="wizard-steps">
+        <div class="wstep active" data-step="0">1. Langue</div>
+        <div class="wstep" data-step="1">2. Thème</div>
+        <div class="wstep" data-step="2">3. Serveurs</div>
       </div>
-      <div class="field" style="margin-bottom:18px">
-        <label>Votre pseudo (Chat d'équipe)</label>
-        <input id="obNick" type="text" placeholder="Votre prénom ou pseudo" />
+
+      <!-- Étape 0 : Langue -->
+      <div class="wizard-body" id="wizStep0">
+        <p class="muted" style="margin-bottom:12px">Choisissez votre langue d'affichage :</p>
+        <div class="lang-grid" id="wizLangGrid">
+          <button type="button" class="choice-card active" data-lang="fr">🇫🇷 Français</button>
+          <button type="button" class="choice-card" data-lang="en">🇬🇧 English</button>
+          <button type="button" class="choice-card" data-lang="es">🇪🇸 Español</button>
+          <button type="button" class="choice-card" data-lang="de">🇩🇪 Deutsch</button>
+        </div>
       </div>
-      <div class="form-actions">
-        <button id="btnFinishOnboarding" class="btn-primary">Commencer</button>
+
+      <!-- Étape 1 : Thème & Apparence -->
+      <div class="wizard-body hidden" id="wizStep1">
+        <p class="muted" style="margin-bottom:10px">Choisissez le style visuel de MacVise :</p>
+        <div class="theme-cards" id="wizThemeCards"></div>
+        <div class="field-row" style="margin-top:12px">
+          <div class="field grow">
+            <label>Apparence</label>
+            <select id="wizAppearance" class="select-input">
+              <option value="dark">Sombre</option>
+              <option value="light">Clair</option>
+            </select>
+          </div>
+          <div class="field grow">
+            <label>Pseudo Chat d'équipe</label>
+            <input id="wizNick" type="text" placeholder="Votre prénom ou pseudo" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Étape 2 : Premier serveur -->
+      <div class="wizard-body hidden" id="wizStep2">
+        <p class="muted" style="margin-bottom:10px">Enregistrez votre premier serveur (optionnel, modifiable ensuite) :</p>
+        <div class="form-grid">
+          <div class="field-row">
+            <input id="wizSrvName" type="text" placeholder="Nom (ex: Production)" class="grow" />
+            <input id="wizSrvHost" type="text" placeholder="IP / Hôte (ex: 192.168.1.42)" class="grow" />
+            <input id="wizSrvPort" type="number" value="22" style="width:76px" />
+          </div>
+          <div class="field-row">
+            <input id="wizSrvUser" type="text" value="root" placeholder="Utilisateur" class="grow" />
+            <input id="wizSrvPwd" type="password" placeholder="Mot de passe" class="grow" />
+            <button id="btnWizAddServer" type="button" class="btn-secondary">+ Ajouter</button>
+          </div>
+          <div id="wizSrvFeedback" class="muted"></div>
+        </div>
+      </div>
+
+      <div class="form-actions" style="justify-content:space-between">
+        <button id="btnWizBack" class="btn-secondary hidden" type="button">← Retour</button>
+        <div style="display:flex;gap:8px;margin-left:auto">
+          <button id="btnWizSkip" class="btn-secondary" type="button">Passer</button>
+          <button id="btnWizNext" class="btn-primary" type="button">Suivant →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Réglages (miroir SettingsView macOS + Easter Egg 5 clics) -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card settings-card">
+      <div class="modal-head">
+        <h3>⚙️ Réglages MacVise</h3>
+        <button id="btnCloseSettings" class="profile-del">✕</button>
+      </div>
+
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field-row">
+          <div class="field grow">
+            <label>Langue</label>
+            <select id="setLang" class="select-input">
+              <option value="fr">Français 🇫🇷</option>
+              <option value="en">English 🇬🇧</option>
+              <option value="es">Español 🇪🇸</option>
+              <option value="de">Deutsch 🇩🇪</option>
+            </select>
+          </div>
+          <div class="field grow">
+            <label>Apparence</label>
+            <select id="setAppearance" class="select-input">
+              <option value="dark">Sombre</option>
+              <option value="light">Clair</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Thème de l'application &amp; du terminal</label>
+          <div class="theme-cards" id="settingsThemeCards"></div>
+        </div>
+
+        <div class="field">
+          <label>Pseudo dans le Chat Serveur</label>
+          <input id="setNick" type="text" placeholder="Pseudo" />
+        </div>
+      </div>
+
+      <div class="settings-footer">
+        <span id="settingsVersionEaster" class="version-click" title="MacVise pour Windows">MacVise v1.0.2</span>
+        <div style="display:flex;gap:8px">
+          <button id="btnSettingsUpdate" class="btn-secondary" type="button">Vérifier les MAJ</button>
+          <button id="btnSettingsDone" class="btn-primary" type="button">Fermer</button>
+        </div>
       </div>
     </div>
   </div>
@@ -267,7 +402,7 @@
   <div id="newRoomModal" class="modal-backdrop hidden">
     <div class="modal-card">
       <h3>Créer un groupe de discussion</h3>
-      <p class="muted" style="margin:6px 0 14px">Visible instantanément par tous les membres connectés sur ce serveur (Mac &amp; Windows).</p>
+      <p class="muted" style="margin:6px 0 14px">Visible instantanément par toute l'équipe connectée sur ce serveur (Mac &amp; Windows).</p>
       <div class="field" style="margin-bottom:16px">
         <label>Nom du groupe</label>
         <input id="newRoomName" type="text" placeholder="ex: Backend, Déploiement, Bugs…" />
@@ -276,6 +411,17 @@
         <button id="btnCancelRoom" class="btn-secondary">Annuler</button>
         <button id="btnConfirmRoom" class="btn-primary">Créer le groupe</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Modale Aperçu rapide SFTP -->
+  <div id="previewModal" class="modal-backdrop hidden">
+    <div class="modal-card preview-card">
+      <div class="modal-head">
+        <h3 id="previewTitle">Aperçu</h3>
+        <button id="btnClosePreview" class="profile-del">✕</button>
+      </div>
+      <pre id="previewContent" class="preview-code"></pre>
     </div>
   </div>
 

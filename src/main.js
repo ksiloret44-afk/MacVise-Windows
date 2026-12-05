@@ -134,6 +134,7 @@ function registerIPC() {
   ipcMain.handle('sftp:mkdir', (_e, remotePath) => ssh.mkdirRemote(remotePath));
   ipcMain.handle('sftp:rename', (_e, { oldPath, newPath }) => ssh.renameRemote(oldPath, newPath));
   ipcMain.handle('sftp:delete', (_e, { remotePath, isDir }) => ssh.deleteRemote(remotePath, isDir));
+  ipcMain.handle('sftp:preview', (_e, remotePath) => ssh.readRemotePreview(remotePath));
 
   ipcMain.handle('term:open', (_e, { cols, rows }) => ssh.openShell(cols, rows));
   ipcMain.on('term:write', (_e, data) => ssh.writeShell(data));

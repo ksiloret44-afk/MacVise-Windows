@@ -48,11 +48,22 @@ class MacViseStore {
 
   getSettings() {
     const defaults = {
-      theme: 'cyberpunk',
+      theme: 'obsidian',
+      appearance: 'dark',
       language: 'fr',
+      applyThemeToWholeApp: true,
+      secretThemesUnlocked: false,
       hasCompletedOnboarding: false,
       chatNickname: os.userInfo().username || 'Utilisateur',
-      clientId: crypto.randomBytes(6).toString('hex')
+      clientId: crypto.randomBytes(6).toString('hex'),
+      snippets: [
+        { name: 'Espace disque (df -h)', command: 'df -h' },
+        { name: 'RAM & Uptime', command: 'free -h && uptime' },
+        { name: 'Conteneurs Docker', command: 'docker ps -a' },
+        { name: 'Ports ouverts', command: 'ss -tulnp' },
+        { name: 'Services en erreur', command: 'systemctl --failed' },
+        { name: 'Logs système', command: 'tail -n 50 /var/log/syslog 2>/dev/null || journalctl -n 50 --no-pager' }
+      ]
     };
     const saved = this._readJSON(this.settingsFile, null);
     if (!saved) {

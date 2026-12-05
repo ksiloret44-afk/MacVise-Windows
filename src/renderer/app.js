@@ -4,18 +4,41 @@
   const api = window.macvise;
   const $ = (id) => document.getElementById(id);
 
+  const THEMES = [
+    { id: 'obsidian', name: 'Obsidian', bg: '#12141a', fg: '#e6edf5', accent: '#47c78f', cursor: '#59d98c', secret: false },
+    { id: 'matrix', name: 'Matrix', bg: '#050d05', fg: '#33f259', accent: '#24e652', cursor: '#1aff4d', secret: false },
+    { id: 'macviseClassic', name: 'MacVise Classic', bg: '#0c0d10', fg: '#d9d9d9', accent: '#4094f2', cursor: '#f2f2f2', secret: false },
+    { id: 'solarizedDark', name: 'Solarized Dark', bg: '#002b36', fg: '#839496', accent: '#2aa198', cursor: '#2aa198', secret: false },
+    { id: 'cyberpunkNeon', name: 'Cyberpunk Neon', bg: '#140524', fg: '#ff40d9', accent: '#ff38d1', cursor: '#00f2ff', secret: true },
+    { id: 'retroCRT', name: 'Retro CRT 1984', bg: '#0f0a00', fg: '#ffb800', accent: '#ffb30d', cursor: '#ffd94d', secret: true }
+  ];
+
+  const TAG_COLORS = {
+    cyan: '#38bdf8',
+    green: '#22c55e',
+    pink: '#ff38d1',
+    orange: '#fb923c',
+    purple: '#a855f7',
+    red: '#ef4444'
+  };
+
   let settings = await api.getSettings();
   let profiles = await api.getProfiles();
   let editingProfileId = null;
+  let selectedColorTag = 'cyan';
 
-  let localPath = await api.getHomeDir();
-  let localParent = localPath;
+  const homeDir = await api.getHomeDir();
+  let localPath = homeDir;
+  let localParent = homeDir;
   let localItems = [];
   let selectedLocal = null;
+  let showLocalHidden = false;
 
+  let remoteHome = '/';
   let remotePath = '/';
   let remoteItems = [];
   let selectedRemote = null;
+  let showRemoteHidden = false;
 
   let activeTab = 'sftp';
   let term = null;
@@ -28,61 +51,216 @@
   let activeRoomId = 'general';
   let unreadTotal = 0;
 
-  // Version
+  let wizStep = 0;
+  let versionClicks = 0;
+
   const ver = await api.getAppVersion();
   $('versionBadge').textContent = `v${ver} · Windows`;
+  updateSettingsVersionLabel();
 
-  // Thème
-  function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    $('loginThemeSelect').value = theme;
-    $('wsThemeSelect').value = theme;
-    $('obTheme').value = theme;
+  function updateSettingsVersionLabel() {
+    $('settingsVersionEaster').textContent = settings.secretThemesUnlocked
+      ? `MacVise v${ver} · 🔓 Thèmes secrets débloqués`
+      : `MacVise v${ver}`;
   }
-  applyTheme(settings.theme || 'cyberpunk');
+
+  function currentThemeObj() {
+    return THEMES.find(t => t.id === settings.theme) || THEMES[0];
+  }
+
+  function applyThemeAndAppearance() {
+    const t = currentThemeObj();
+    document.documentElement.setAttribute('data-theme', t.id);
+    document.documentElement.setAttribute('data-appearance', settings.appearance || 'dark');
+    if (term) {
+      term.options.theme = { background: t.bg, foreground: t.fg, cursor: t.cursor };
+    }
+    renderThemeCards($('wizThemeCards'));
+    renderThemeCards($('settingsThemeCards'));
+  }
+
+  function renderThemeCards(container) {
+    if (!container) return;
+    container.innerHTML = '';
+    const available = THEMES.filter(t => !t.secret || settings.secretThemesUnlocked);
+    for (const t of available) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tcard' + (settings.theme === t.id ? ' active' : '');
+      btn.style.background = t.bg;
+      btn.style.color = t.fg;
+      btn.innerHTML = `
+        <span class="tswatch" style="background:${t.accent}"></span>
+        <span style="font-weight:700;font-size:12.5px">${t.name}${t.secret ? ' ✨' : ''}</span>
+      `;
+      btn.addEventListener('click', async () => {
+        settings = await api.saveSettings({ theme: t.id });
+        applyThemeAndAppearance();
+      });
+      container.appendChild(btn);
+    }
+  }
+
+  applyThemeAndAppearance();
   $('chatNickInput').value = settings.chatNickname || '';
 
-  // Assistant de premier lancement
-  if (!settings.hasCompletedOnboarding) {
-    $('obNick').value = settings.chatNickname || '';
+  // MARK: - Assistant de premier lancement (3 étapes)
+  function openWizard() {
+    wizStep = 0;
+    $('wizAppearance').value = settings.appearance || 'dark';
+    $('wizNick').value = settings.chatNickname || '';
+    $('wizSrvFeedback').textContent = '';
+    syncWizardUI();
     $('onboardingModal').classList.remove('hidden');
   }
 
-  $('btnFinishOnboarding').addEventListener('click', async () => {
-    const theme = $('obTheme').value;
-    const nick = $('obNick').value.trim() || settings.chatNickname;
-    settings = await api.saveSettings({ theme, chatNickname: nick, hasCompletedOnboarding: true });
-    applyTheme(theme);
+  function syncWizardUI() {
+    [0, 1, 2].forEach(i => {
+      $(`wizStep${i}`).classList.toggle('hidden', i !== wizStep);
+      const pill = document.querySelector(`.wstep[data-step="${i}"]`);
+      if (pill) pill.classList.toggle('active', i === wizStep);
+    });
+    $('btnWizBack').classList.toggle('hidden', wizStep === 0);
+    $('btnWizNext').textContent = wizStep === 2 ? 'Terminer ✓' : 'Suivant →';
+  }
+
+  if (!settings.hasCompletedOnboarding) openWizard();
+
+  $('btnOpenWizard').addEventListener('click', openWizard);
+  document.querySelectorAll('#wizLangGrid .choice-card').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      document.querySelectorAll('#wizLangGrid .choice-card').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      settings = await api.saveSettings({ language: btn.dataset.lang });
+    });
+  });
+
+  $('wizAppearance').addEventListener('change', async (e) => {
+    settings = await api.saveSettings({ appearance: e.target.value });
+    applyThemeAndAppearance();
+  });
+
+  $('btnWizAddServer').addEventListener('click', async () => {
+    const host = $('wizSrvHost').value.trim();
+    const user = $('wizSrvUser').value.trim() || 'root';
+    if (!host) { $('wizSrvFeedback').textContent = 'Saisissez une adresse IP ou un hôte.'; return; }
+    try {
+      profiles = await api.saveProfile({
+        name: $('wizSrvName').value.trim() || `${user}@${host}`,
+        host,
+        port: Number($('wizSrvPort').value) || 22,
+        username: user,
+        authMethod: 'password',
+        password: $('wizSrvPwd').value,
+        rememberPassword: Boolean($('wizSrvPwd').value),
+        colorTag: 'cyan'
+      });
+      renderProfiles();
+      $('wizSrvName').value = '';
+      $('wizSrvHost').value = '';
+      $('wizSrvPwd').value = '';
+      $('wizSrvFeedback').textContent = `✅ Serveur ajouté (${profiles.length} enregistré(s)).`;
+    } catch (err) {
+      $('wizSrvFeedback').textContent = `⚠️ ${err.message || err}`;
+    }
+  });
+
+  $('btnWizBack').addEventListener('click', () => { if (wizStep > 0) { wizStep--; syncWizardUI(); } });
+  $('btnWizSkip').addEventListener('click', async () => {
+    settings = await api.saveSettings({ hasCompletedOnboarding: true });
+    $('onboardingModal').classList.add('hidden');
+  });
+  $('btnWizNext').addEventListener('click', async () => {
+    if (wizStep < 2) {
+      wizStep++;
+      syncWizardUI();
+      return;
+    }
+    const nick = $('wizNick').value.trim() || settings.chatNickname;
+    settings = await api.saveSettings({ chatNickname: nick, hasCompletedOnboarding: true });
     $('chatNickInput').value = settings.chatNickname;
     $('onboardingModal').classList.add('hidden');
   });
 
-  async function onThemeChange(theme) {
-    settings = await api.saveSettings({ theme });
-    applyTheme(theme);
+  // MARK: - Fenêtre Réglages (+ Easter Egg 5 clics sur la version)
+  function openSettings() {
+    $('setLang').value = settings.language || 'fr';
+    $('setAppearance').value = settings.appearance || 'dark';
+    $('setNick').value = settings.chatNickname || '';
+    renderThemeCards($('settingsThemeCards'));
+    updateSettingsVersionLabel();
+    $('settingsModal').classList.remove('hidden');
   }
-  $('loginThemeSelect').addEventListener('change', (e) => onThemeChange(e.target.value));
-  $('wsThemeSelect').addEventListener('change', (e) => onThemeChange(e.target.value));
 
-  $('chatNickInput').addEventListener('change', async (e) => {
+  $('btnOpenSettingsLogin').addEventListener('click', openSettings);
+  $('btnOpenSettingsWs').addEventListener('click', openSettings);
+  $('btnCloseSettings').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+  $('btnSettingsDone').addEventListener('click', () => $('settingsModal').classList.add('hidden'));
+
+  $('setLang').addEventListener('change', async (e) => { settings = await api.saveSettings({ language: e.target.value }); });
+  $('setAppearance').addEventListener('change', async (e) => {
+    settings = await api.saveSettings({ appearance: e.target.value });
+    applyThemeAndAppearance();
+  });
+  $('setNick').addEventListener('change', async (e) => {
     settings = await api.saveSettings({ chatNickname: e.target.value.trim() || 'Utilisateur' });
+    $('chatNickInput').value = settings.chatNickname;
     renderChatMessages();
   });
 
+  $('settingsVersionEaster').addEventListener('click', async () => {
+    versionClicks++;
+    if (versionClicks >= 5 && !settings.secretThemesUnlocked) {
+      settings = await api.saveSettings({ secretThemesUnlocked: true });
+      updateSettingsVersionLabel();
+      applyThemeAndAppearance();
+      alert('🔓 Thèmes secrets débloqués : Cyberpunk Neon & Retro CRT 1984 !');
+    }
+  });
+
+  async function runUpdateCheck() {
+    const res = await api.checkUpdate();
+    if (res.available && res.url) {
+      if (confirm(`Nouvelle version v${res.latest} disponible (actuelle : v${res.current}). Ouvrir le téléchargement ?`)) {
+        api.openExternal(res.url);
+      }
+    } else {
+      alert(`MacVise v${res.current} est à jour.`);
+    }
+  }
+  $('btnCheckUpdateLogin').addEventListener('click', runUpdateCheck);
+  $('btnSettingsUpdate').addEventListener('click', runUpdateCheck);
+
   // MARK: - Profils SSH
+  document.querySelectorAll('#colorDots .cdot').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedColorTag = btn.dataset.color;
+      document.querySelectorAll('#colorDots .cdot').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  function setColorDot(color) {
+    selectedColorTag = TAG_COLORS[color] ? color : 'cyan';
+    document.querySelectorAll('#colorDots .cdot').forEach(b => b.classList.toggle('active', b.dataset.color === selectedColorTag));
+  }
+
   function renderProfiles() {
+    const q = ($('profileSearch').value || '').trim().toLowerCase();
     const box = $('profilesList');
     box.innerHTML = '';
-    if (!profiles.length) {
+    const filtered = profiles.filter(p => !q || p.name.toLowerCase().includes(q) || p.host.toLowerCase().includes(q) || p.username.toLowerCase().includes(q));
+    if (!filtered.length) {
       box.innerHTML = '<div class="muted" style="padding:8px">Aucun serveur enregistré.</div>';
       return;
     }
-    for (const p of profiles) {
+    for (const p of filtered) {
       const el = document.createElement('div');
       el.className = 'profile-item' + (p.id === editingProfileId ? ' active' : '');
+      const dotColor = TAG_COLORS[p.colorTag] || TAG_COLORS.cyan;
       el.innerHTML = `
-        <div>
-          <div style="font-weight:700;font-size:13px">${escapeHtml(p.name)}</div>
+        <span class="p-dot" style="background:${dotColor}"></span>
+        <div class="p-info">
+          <div class="p-name">${escapeHtml(p.name)}</div>
           <div class="profile-meta">${escapeHtml(p.username)}@${escapeHtml(p.host)}:${p.port}</div>
         </div>
         <button class="profile-del" title="Supprimer">✕</button>
@@ -103,6 +281,7 @@
       box.appendChild(el);
     }
   }
+  $('profileSearch').addEventListener('input', renderProfiles);
 
   function loadProfileIntoForm(p) {
     editingProfileId = p.id;
@@ -116,13 +295,14 @@
     $('fPassword').value = '';
     $('fPassword').placeholder = p.hasSavedPassword ? '•••••••• (enregistré)' : '••••••••';
     $('fRemember').checked = Boolean(p.rememberPassword);
+    setColorDot(p.colorTag || 'cyan');
     syncAuthFields();
     renderProfiles();
   }
 
   function clearForm() {
     editingProfileId = null;
-    $('formTitle').textContent = 'Nouvelle connexion SSH / SFTP';
+    $('formTitle').textContent = 'Connexion SSH / SFTP';
     $('fName').value = '';
     $('fHost').value = '';
     $('fPort').value = '22';
@@ -132,6 +312,7 @@
     $('fPassword').value = '';
     $('fPassword').placeholder = '••••••••';
     $('fRemember').checked = true;
+    setColorDot('cyan');
     syncAuthFields();
     renderProfiles();
   }
@@ -141,7 +322,6 @@
     $('keyPathWrap').classList.toggle('hidden', !isKey);
     $('pwdLabel').textContent = isKey ? 'Passphrase de la clé (optionnel)' : 'Mot de passe';
   }
-
   $('fAuth').addEventListener('change', syncAuthFields);
   $('btnNewProfile').addEventListener('click', clearForm);
   $('btnPickKey').addEventListener('click', async () => {
@@ -159,27 +339,27 @@
       authMethod: $('fAuth').value,
       keyPath: $('fKeyPath').value.trim(),
       password: $('fPassword').value,
-      rememberPassword: $('fRemember').checked
+      rememberPassword: $('fRemember').checked,
+      colorTag: selectedColorTag
     };
   }
 
   $('btnSaveProfile').addEventListener('click', async () => {
     const p = collectFormProfile();
     if (!p.host || !p.username) return showLoginError('Veuillez saisir un hôte et un utilisateur.');
-    profiles = await api.saveProfile(p);
-    const saved = profiles.find(x => x.host === p.host && x.username === p.username && x.port === p.port);
-    if (saved) editingProfileId = saved.id;
-    hideLoginError();
-    renderProfiles();
+    try {
+      profiles = await api.saveProfile(p);
+      const saved = profiles.find(x => x.host === p.host && x.username === p.username && x.port === p.port);
+      if (saved) editingProfileId = saved.id;
+      hideLoginError();
+      renderProfiles();
+    } catch (err) {
+      showLoginError(err.message || String(err));
+    }
   });
 
-  function showLoginError(msg) {
-    $('loginError').textContent = msg;
-    $('loginError').classList.remove('hidden');
-  }
-  function hideLoginError() {
-    $('loginError').classList.add('hidden');
-  }
+  function showLoginError(msg) { $('loginError').textContent = msg; $('loginError').classList.remove('hidden'); }
+  function hideLoginError() { $('loginError').classList.add('hidden'); }
 
   async function doConnect() {
     const p = collectFormProfile();
@@ -195,11 +375,13 @@
         renderProfiles();
       }
       const res = await api.connect(p);
-      remotePath = res.homePath || '/';
-      $('connectedLabel').textContent = `${res.profile.name} — ${res.profile.username}@${res.profile.host}:${res.profile.port}`;
+      remoteHome = res.homePath || '/';
+      remotePath = remoteHome;
+      $('connectedLabel').textContent = `${res.profile.name} — ${res.profile.username}@${res.profile.host}`;
       $('loginView').classList.add('hidden');
       $('workspaceView').classList.remove('hidden');
       switchTab('sftp');
+      renderSnippets();
       await Promise.all([refreshLocal(), refreshRemote()]);
     } catch (err) {
       showLoginError(err.message || String(err));
@@ -227,15 +409,11 @@
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `tab-${tab}`));
     if (tab === 'terminal') ensureTerminal();
-    if (tab === 'chat') {
-      unreadTotal = 0;
-      updateUnreadBadge();
-      scrollChatBottom();
-    }
+    if (tab === 'chat') { unreadTotal = 0; updateUnreadBadge(); scrollChatBottom(); }
   }
   document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
 
-  // MARK: - SFTP Local & Distant
+  // MARK: - SFTP
   function formatSize(bytes) {
     if (!bytes) return '0 o';
     const units = ['o', 'Ko', 'Mo', 'Go'];
@@ -244,12 +422,18 @@
     return `${val.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
   }
 
+  function formatDate(ms) {
+    if (!ms) return '';
+    const d = new Date(ms);
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+
   async function refreshLocal() {
     try {
       const res = await api.listLocal(localPath);
       localPath = res.currentPath;
       localParent = res.parentPath;
-      localItems = res.items;
+      localItems = showLocalHidden ? res.items : res.items.filter(x => !x.name.startsWith('.'));
       selectedLocal = null;
       $('localPathInput').value = localPath;
       renderFileList($('localFileList'), localItems, (item) => { selectedLocal = item; }, async (item) => {
@@ -260,11 +444,13 @@
 
   async function refreshRemote() {
     try {
-      remoteItems = await api.listRemote(remotePath);
+      const all = await api.listRemote(remotePath);
+      remoteItems = showRemoteHidden ? all : all.filter(x => !x.name.startsWith('.'));
       selectedRemote = null;
       $('remotePathInput').value = remotePath;
       renderFileList($('remoteFileList'), remoteItems, (item) => { selectedRemote = item; }, async (item) => {
         if (item.isDir) { remotePath = item.path; await refreshRemote(); }
+        else { await openRemotePreview(item); }
       });
     } catch {}
   }
@@ -276,8 +462,9 @@
       row.className = 'file-row';
       row.innerHTML = `
         <span>${item.isDir ? '📁' : '📄'}</span>
-        <span>${escapeHtml(item.name)}</span>
-        <span class="file-size">${item.isDir ? '' : formatSize(item.size)}</span>
+        <span class="file-name">${escapeHtml(item.name)}</span>
+        <span class="file-size">${item.isDir ? '—' : formatSize(item.size)}</span>
+        <span class="file-date">${formatDate(item.mtime)}</span>
       `;
       row.addEventListener('click', () => {
         container.querySelectorAll('.file-row').forEach(r => r.classList.remove('selected'));
@@ -290,10 +477,14 @@
   }
 
   $('btnLocalUp').addEventListener('click', () => { localPath = localParent; refreshLocal(); });
+  $('btnLocalHome').addEventListener('click', () => { localPath = homeDir; refreshLocal(); });
   $('btnLocalRefresh').addEventListener('click', refreshLocal);
-  $('localPathInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { localPath = e.target.value.trim(); refreshLocal(); }
+  $('btnLocalHidden').addEventListener('click', () => {
+    showLocalHidden = !showLocalHidden;
+    $('btnLocalHidden').classList.toggle('active-toggle', showLocalHidden);
+    refreshLocal();
   });
+  $('localPathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { localPath = e.target.value.trim(); refreshLocal(); } });
 
   $('btnRemoteUp').addEventListener('click', () => {
     const parts = remotePath.replace(/\/+$/, '').split('/').filter(Boolean);
@@ -301,10 +492,31 @@
     remotePath = '/' + parts.join('/');
     refreshRemote();
   });
+  $('btnRemoteHome').addEventListener('click', () => { remotePath = remoteHome; refreshRemote(); });
   $('btnRemoteRefresh').addEventListener('click', refreshRemote);
-  $('remotePathInput').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { remotePath = e.target.value.trim() || '/'; refreshRemote(); }
+  $('btnRemoteHidden').addEventListener('click', () => {
+    showRemoteHidden = !showRemoteHidden;
+    $('btnRemoteHidden').classList.toggle('active-toggle', showRemoteHidden);
+    refreshRemote();
   });
+  $('remotePathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { remotePath = e.target.value.trim() || '/'; refreshRemote(); } });
+
+  async function openRemotePreview(item) {
+    if (!item || item.isDir) return;
+    try {
+      const { text, truncated } = await api.previewRemote(item.path);
+      $('previewTitle').textContent = `📄 ${item.name}${truncated ? ' (aperçu 128 Ko)' : ''}`;
+      $('previewContent').textContent = text;
+      $('previewModal').classList.remove('hidden');
+    } catch (err) {
+      alert(err.message || String(err));
+    }
+  }
+  $('btnRemotePreview').addEventListener('click', () => {
+    if (!selectedRemote || selectedRemote.isDir) return alert('Sélectionnez un fichier distant pour afficher son aperçu.');
+    openRemotePreview(selectedRemote);
+  });
+  $('btnClosePreview').addEventListener('click', () => $('previewModal').classList.add('hidden'));
 
   $('btnUpload').addEventListener('click', async () => {
     if (!selectedLocal || selectedLocal.isDir) return alert('Sélectionnez un fichier local à envoyer.');
@@ -329,6 +541,15 @@
     await refreshRemote();
   });
 
+  $('btnRemoteRename').addEventListener('click', async () => {
+    if (!selectedRemote) return alert('Sélectionnez un élément distant à renommer.');
+    const newName = prompt('Nouveau nom :', selectedRemote.name);
+    if (!newName || !newName.trim() || newName.trim() === selectedRemote.name) return;
+    const dest = (remotePath === '/' ? '' : remotePath.replace(/\/+$/, '')) + '/' + newName.trim();
+    await api.renameRemote(selectedRemote.path, dest);
+    await refreshRemote();
+  });
+
   $('btnRemoteDelete').addEventListener('click', async () => {
     if (!selectedRemote) return;
     if (!confirm(`Supprimer « ${selectedRemote.name} » sur le serveur ?`)) return;
@@ -336,14 +557,15 @@
     await refreshRemote();
   });
 
-  // MARK: - Terminal xterm.js
+  // MARK: - Terminal xterm.js + Snippets
   async function ensureTerminal() {
     if (!term) {
+      const t = currentThemeObj();
       term = new window.Terminal({
         cursorBlink: true,
         fontFamily: 'Consolas, "Cascadia Code", monospace',
         fontSize: 13.5,
-        theme: { background: '#070a10', foreground: '#eef6ff' }
+        theme: { background: t.bg, foreground: t.fg, cursor: t.cursor }
       });
       fitAddon = new window.FitAddon.FitAddon();
       term.loadAddon(fitAddon);
@@ -368,14 +590,38 @@
     }, 60);
   }
 
+  function renderSnippets() {
+    const box = $('snippetsList');
+    box.innerHTML = '';
+    for (const s of (settings.snippets || [])) {
+      const btn = document.createElement('button');
+      btn.className = 'snippet-btn';
+      btn.innerHTML = `<div class="snippet-title">${escapeHtml(s.name)}</div><div class="snippet-cmd">${escapeHtml(s.command)}</div>`;
+      btn.addEventListener('click', () => {
+        if (termReady) {
+          api.writeShell(s.command + '\n');
+          term.focus();
+        }
+      });
+      box.appendChild(btn);
+    }
+  }
+
+  $('btnAddSnippet').addEventListener('click', async () => {
+    const name = prompt('Nom du raccourci :');
+    if (!name || !name.trim()) return;
+    const command = prompt('Commande SSH à exécuter :');
+    if (!command || !command.trim()) return;
+    const updated = [...(settings.snippets || []), { name: name.trim(), command: command.trim() }];
+    settings = await api.saveSettings({ snippets: updated });
+    renderSnippets();
+  });
+
   // MARK: - Tunnels
   function renderTunnels(list) {
     const box = $('tunnelsList');
     box.innerHTML = '';
-    if (!list.length) {
-      box.innerHTML = '<div class="muted">Aucun tunnel actif.</div>';
-      return;
-    }
+    if (!list.length) { box.innerHTML = '<div class="muted">Aucun tunnel actif.</div>'; return; }
     for (const t of list) {
       const card = document.createElement('div');
       card.className = 'tunnel-card';
@@ -384,11 +630,9 @@
           <strong>${escapeHtml(t.name || 'Tunnel')}</strong>
           <div class="tunnel-route">127.0.0.1:${t.localPort} → ${escapeHtml(t.remoteHost)}:${t.remotePort}</div>
         </div>
-        <button class="btn-danger">Arrêter</button>
+        <button class="btn-disconnect">Arrêter</button>
       `;
-      card.querySelector('button').addEventListener('click', async () => {
-        renderTunnels(await api.stopTunnel(t.id));
-      });
+      card.querySelector('button').addEventListener('click', async () => renderTunnels(await api.stopTunnel(t.id)));
       box.appendChild(card);
     }
   }
@@ -402,9 +646,7 @@
         remotePort: Number($('tRemotePort').value)
       });
       renderTunnels(list);
-    } catch (err) {
-      alert(err.message || String(err));
-    }
+    } catch (err) { alert(err.message || String(err)); }
   });
 
   // MARK: - Chat Serveur
@@ -424,7 +666,7 @@
       el.addEventListener('click', () => {
         activeRoomId = r.id;
         $('activeRoomTitle').textContent = `# ${r.name}`;
-        $('chatInput').placeholder = `Écrire un message dans # ${r.name}…`;
+        $('chatInput').placeholder = `Message dans # ${r.name}…`;
         renderChatRooms();
         renderChatMessages();
       });
@@ -480,11 +722,7 @@
     scrollChatBottom();
   }
 
-  function scrollChatBottom() {
-    const box = $('chatMessages');
-    box.scrollTop = box.scrollHeight;
-  }
-
+  function scrollChatBottom() { const box = $('chatMessages'); box.scrollTop = box.scrollHeight; }
   function updateUnreadBadge() {
     const badge = $('chatUnreadBadge');
     badge.textContent = String(unreadTotal);
@@ -505,6 +743,10 @@
     $('chatInput').value = '';
     await api.sendChat({ text: txt, room: activeRoomId, sharedPath: remotePath });
   });
+  $('chatNickInput').addEventListener('change', async (e) => {
+    settings = await api.saveSettings({ chatNickname: e.target.value.trim() || 'Utilisateur' });
+    renderChatMessages();
+  });
 
   $('btnNewRoom').addEventListener('click', () => {
     $('newRoomName').value = '';
@@ -516,14 +758,11 @@
     const name = $('newRoomName').value.trim();
     if (!name) return;
     $('newRoomModal').classList.add('hidden');
-    try {
-      activeRoomId = await api.createRoom({ name, icon: 'code' });
-    } catch (err) {
-      alert(err.message || String(err));
-    }
+    try { activeRoomId = await api.createRoom({ name, icon: 'code' }); }
+    catch (err) { alert(err.message || String(err)); }
   });
 
-  // MARK: - Événements temps réel depuis main.js
+  // MARK: - Événements temps réel
   api.on('term:data', (data) => { if (term) term.write(data); });
   api.on('ssh:disconnected', onDisconnected);
   api.on('ssh:error', (msg) => alert(msg));

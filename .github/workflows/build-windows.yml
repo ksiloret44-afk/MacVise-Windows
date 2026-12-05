@@ -46,12 +46,11 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
           name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
           body: |
-            ### Nouveautés & Sécurité
-            - **MacVise pour Windows** (64-bit) disponible en installeur complet (`.exe`) et en version portable autonome (`.exe`).
-            - Client SSH, explorateur SFTP double panneau avec suivi des transferts, terminal couleur intégré (`xterm.js`) et tunnels locaux (`-L`).
-            - Chiffrement strict des mots de passe via Windows DPAPI (`safeStorage`, sans aucun repli non chiffré), vérification `known_hosts` SHA-256 et protection renforcée anti-Path Traversal SFTP sur le listing et les téléchargements.
-            - Chat d'équipe chiffré SSH avec groupes de discussion (`# Général`, `# Développeurs`, groupes personnalisés), entièrement compatible avec MacVise pour macOS.
-            - Cinq thèmes d'interface (Ocean, Cyberpunk Neon, Matrix, Sunset, Midnight) et assistant de premier lancement.
+            ### Interface & Parité macOS
+            - Refonte complète de l'interface Windows alignée sur **MacVise macOS** : barre d'onglets segmentée, écran de connexion avec recherche et pastilles de couleur, fenêtre Réglages complète et assistant de premier lancement en 3 étapes (Langue, Thème & Apparence, Serveurs).
+            - Intégration des 6 thèmes officiels MacVise (`Obsidian`, `Matrix`, `MacVise Classic`, `Solarized Dark` + 2 thèmes secrets déblocables dans les Réglages) et mode Sombre / Clair.
+            - Explorateur SFTP enrichi : colonnes Nom / Taille / Modifié, bouton fichiers cachés, renommage et **Aperçu rapide** des fichiers distants.
+            - Console SSH (`xterm.js`) synchronisée avec les couleurs du thème actif et panneau de **Commandes rapides (Snippets)** personnalisables.
 
             ---
             - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`

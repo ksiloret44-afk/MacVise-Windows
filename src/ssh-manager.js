@@ -257,6 +257,25 @@ class SSHManager {
     });
   }
 
+  readRemotePreview(remotePath) {
+    return new Promise((resolve, reject) => {
+      if (!this.sftp) return reject(new Error('SFTP non connecté'));
+      const chunks = [];
+      let total = 0;
+      const MAX = 128 * 1024;
+      const stream = this.sftp.createReadStream(remotePath, { start: 0, end: MAX });
+      stream.on('data', (chunk) => {
+        total += chunk.length;
+        chunks.push(chunk);
+      });
+      stream.on('error', (err) => reject(err));
+      stream.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        resolve({ text, truncated: total >= MAX });
+      });
+    });
+  }
+
   // MARK: - Terminal PTY
 
   openShell(cols = 100, rows = 30) {

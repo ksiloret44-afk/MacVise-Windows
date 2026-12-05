@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('macvise', {
   mkdirRemote: (remotePath) => ipcRenderer.invoke('sftp:mkdir', remotePath),
   renameRemote: (oldPath, newPath) => ipcRenderer.invoke('sftp:rename', { oldPath, newPath }),
   deleteRemote: (remotePath, isDir) => ipcRenderer.invoke('sftp:delete', { remotePath, isDir }),
+  previewRemote: (remotePath) => ipcRenderer.invoke('sftp:preview', remotePath),
 
   // Terminal PTY
   openShell: (cols, rows) => ipcRenderer.invoke('term:open', { cols, rows }),
