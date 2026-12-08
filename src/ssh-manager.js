@@ -918,6 +918,78 @@ class SSHManager {
     await this.syncChatOnce();
     return slug;
   }
+
+  async fetchServerTelemetry() {
+    if (!this.conn || this.isFTP()) return null;
+    try {
+      const cmd = `H=$(hostname -s 2>/dev/null || hostname 2>/dev/null || echo server); L=$(cat /proc/loadavg 2>/dev/null | awk '{print $1}' || uptime | awk -F'load average:' '{print $2}' | awk -F',' '{print $1}' | tr -d ' '); R=$(free -m 2>/dev/null | awk 'NR==2{printf "%s/%s Mo|%.0f", $3, $2, ($2>0 ? ($3*100/$2) : 0)}' || echo "—|0"); D=$(df -h / 2>/dev/null | awk 'NR==2{gsub("%","",$5); printf "%s/%s|%s", $3, $2, $5}' || echo "—|0"); U=$(uptime -p 2>/dev/null | sed 's/^up //' || uptime | sed 's/.*up \\([^,]*\\),.*/\\1/'); printf '%s||%s||%s||%s||%s\\n' "$H" "$L" "$R" "$D" "$U"`;
+      const res = await this.execCommand(cmd);
+      const line = (res.stdout || '').split(/\r?\n/).find(l => l.includes('||'));
+      if (!line) return null;
+      const parts = line.split('||');
+      if (parts.length < 5) return null;
+      const [ramText, ramPct] = (parts[2] || '—|0').split('|');
+      const [diskText, diskPct] = (parts[3] || '—|0').split('|');
+      return {
+        hostname: (parts[0] || '').trim(),
+        cpuLoad: (parts[1] || '—').trim(),
+        ramText: (ramText || '—').trim(),
+        ramPercent: Number(ramPct) || 0,
+        diskText: (diskText || '—').trim(),
+        diskPercent: Number(diskPct) || 0,
+        uptime: (parts[4] || '').trim()
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async readRemoteTextFile(remotePath) {
+    if (!this.isConnected()) throw new Error('Non connecté');
+    const tmp = path.join(os.tmpdir(), `macvise_code_${crypto.randomBytes(6).toString('hex')}_${path.basename(remotePath)}`);
+    try {
+      if (this.isFTP()) {
+        await this.ftpClient.downloadTo(tmp, remotePath);
+      } else {
+        await new Promise((resolve, reject) => {
+          this.sftp.fastGet(remotePath, tmp, (err) => (err ? reject(err) : resolve()));
+        });
+      }
+      const content = fs.readFileSync(tmp, 'utf8');
+      return { content };
+    } finally {
+      try { fs.unlinkSync(tmp); } catch {}
+    }
+  }
+
+  async writeRemoteTextFile(remotePath, content) {
+    if (!this.isConnected()) throw new Error('Non connecté');
+    const tmp = path.join(os.tmpdir(), `macvise_save_${crypto.randomBytes(6).toString('hex')}_${path.basename(remotePath)}`);
+    try {
+      fs.writeFileSync(tmp, String(content || ''), { encoding: 'utf8', mode: 0o600 });
+      if (this.isFTP()) {
+        await this.ftpClient.uploadFrom(tmp, remotePath);
+      } else {
+        await new Promise((resolve, reject) => {
+          this.sftp.fastPut(tmp, remotePath, (err) => (err ? reject(err) : resolve()));
+        });
+      }
+      this.log('ÉDITEUR', `Enregistré : ${remotePath}`);
+      return { success: true };
+    } finally {
+      try { fs.unlinkSync(tmp); } catch {}
+    }
+  }
+
+  async installPublicKey(publicKey) {
+    if (!this.conn || this.isFTP()) throw new Error('Connectez-vous d’abord en SSH à un serveur.');
+    const clean = String(publicKey || '').trim().replace(/'/g, "'\\''");
+    if (!clean.startsWith('ssh-')) throw new Error('Clé publique invalide.');
+    const cmd = `mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys && (grep -qxF '${clean}' ~/.ssh/authorized_keys || printf '%s\\n' '${clean}' >> ~/.ssh/authorized_keys)`;
+    await this.execCommand(cmd);
+    this.log('SSH', 'Clé publique installée dans ~/.ssh/authorized_keys');
+    return { success: true };
+  }
 }
 
 module.exports = { SSHManager };

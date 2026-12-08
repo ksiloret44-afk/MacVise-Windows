@@ -88,6 +88,50 @@ function registerIPC() {
   ipcMain.handle('profiles:list', () => store.getProfiles());
   ipcMain.handle('profiles:save', (_e, p) => store.saveProfile(p));
   ipcMain.handle('profiles:delete', (_e, id) => store.deleteProfile(id));
+  ipcMain.handle('profiles:updateBookmarks', (_e, { id, bookmarks }) => store.updateProfileBookmarks(id, bookmarks));
+
+  ipcMain.handle('vault:export', async (_e, passphrase) => {
+    const data = store.exportEncryptedVault(passphrase);
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Exporter le coffre-fort chiffré (.macvise)',
+      defaultPath: 'macvise_vault.macvise',
+      filters: [{ name: 'Coffre MacVise', extensions: ['macvise'] }]
+    });
+    if (res.canceled || !res.filePath) return { canceled: true };
+    fs.writeFileSync(res.filePath, data, 'utf8');
+    return { canceled: false, path: res.filePath };
+  });
+
+  ipcMain.handle('vault:import', async (_e, passphrase) => {
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Importer un coffre-fort chiffré (.macvise)',
+      filters: [{ name: 'Coffre MacVise', extensions: ['macvise'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || !res.filePaths[0]) return { canceled: true };
+    const raw = fs.readFileSync(res.filePaths[0], 'utf8');
+    return { canceled: false, ...store.importEncryptedVault(raw, passphrase) };
+  });
+
+  ipcMain.handle('profiles:importSSHConfig', () => store.importFromSSHConfig());
+
+  ipcMain.handle('profiles:importFileZilla', async () => {
+    const defaultFZ = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'FileZilla', 'sitemanager.xml');
+    if (fs.existsSync(defaultFZ)) {
+      const out = store.importFromFileZilla(defaultFZ);
+      if (out.added > 0) return { canceled: false, source: defaultFZ, ...out };
+    }
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Importer depuis FileZilla (sitemanager.xml)',
+      filters: [{ name: 'FileZilla XML', extensions: ['xml'] }],
+      properties: ['openFile', 'showHiddenFiles']
+    });
+    if (res.canceled || !res.filePaths[0]) return { canceled: true };
+    return { canceled: false, source: res.filePaths[0], ...store.importFromFileZilla(res.filePaths[0]) };
+  });
+
+  ipcMain.handle('keys:generate', (_e, { name, algorithm }) => store.generateSSHKey(name, algorithm));
+  ipcMain.handle('keys:install', (_e, publicKey) => ssh.installPublicKey(publicKey));
 
   ipcMain.handle('dialog:pickKey', async () => {
     const res = await dialog.showOpenDialog(mainWindow, {
@@ -184,6 +228,9 @@ function registerIPC() {
   ipcMain.handle('sftp:delete', (_e, { remotePath, isDir }) => ssh.deleteRemote(remotePath, isDir));
   ipcMain.handle('sftp:preview', (_e, remotePath) => ssh.readRemotePreview(remotePath));
   ipcMain.handle('sftp:edit', (_e, remotePath) => ssh.editRemoteFile(remotePath));
+  ipcMain.handle('sftp:readText', (_e, remotePath) => ssh.readRemoteTextFile(remotePath));
+  ipcMain.handle('sftp:writeText', (_e, { remotePath, content }) => ssh.writeRemoteTextFile(remotePath, content));
+  ipcMain.handle('ssh:telemetry', () => ssh.fetchServerTelemetry());
   ipcMain.handle('sftp:sync', (_e, opts) => ssh.syncFolders(opts));
   ipcMain.handle('ssh:execQuick', (_e, { cwd, command }) => {
     const safeCwd = String(cwd || '/').replace(/'/g, "'\\''");

@@ -1048,5 +1048,248 @@
       .replace(/"/g, '&quot;');
   }
 
+  // MARK: - v1.0.7 : Coffre .macvise, Import FileZilla / SSH Config, Keygen, HUD Serveur, Bookmarks & Éditeur de code
+
+  // 1. Modale Import / Export (.macvise, FileZilla, ~/.ssh/config)
+  $('btnOpenVault').addEventListener('click', () => {
+    $('vaultStatus').textContent = '';
+    $('vaultModal').classList.remove('hidden');
+  });
+  $('btnCloseVault').addEventListener('click', () => $('vaultModal').classList.add('hidden'));
+
+  $('btnImportFileZilla').addEventListener('click', async () => {
+    try {
+      const res = await api.importFileZilla();
+      if (res.canceled) return;
+      if (res.profiles) { profiles = res.profiles; renderProfiles(); }
+      $('vaultStatus').textContent = res.added > 0
+        ? `✅ ${res.added} serveur(s) importé(s) depuis FileZilla !`
+        : 'ℹ️ Aucun nouveau serveur trouvé dans ce fichier XML.';
+    } catch (err) { $('vaultStatus').textContent = '⚠️ ' + (err.message || err); }
+  });
+
+  $('btnImportSSHConfig').addEventListener('click', async () => {
+    try {
+      const res = await api.importSSHConfig();
+      if (res.profiles) { profiles = res.profiles; renderProfiles(); }
+      $('vaultStatus').textContent = res.added > 0
+        ? `✅ ${res.added} serveur(s) importé(s) depuis ~/.ssh/config !`
+        : 'ℹ️ Aucun nouveau serveur trouvé dans ~/.ssh/config.';
+    } catch (err) { $('vaultStatus').textContent = '⚠️ ' + (err.message || err); }
+  });
+
+  $('btnExportVault').addEventListener('click', async () => {
+    const pass = $('vaultPassInput').value;
+    if (!pass || pass.length < 4) { $('vaultStatus').textContent = '⚠️ Mot de passe min. 4 caractères.'; return; }
+    try {
+      const res = await api.exportVault(pass);
+      if (!res.canceled) $('vaultStatus').textContent = `✅ Coffre-fort chiffré enregistré : ${res.path}`;
+    } catch (err) { $('vaultStatus').textContent = '⚠️ ' + (err.message || err); }
+  });
+
+  $('btnImportVault').addEventListener('click', async () => {
+    const pass = $('vaultPassInput').value;
+    if (!pass || pass.length < 4) { $('vaultStatus').textContent = '⚠️ Saisissez le mot de passe du coffre.'; return; }
+    try {
+      const res = await api.importVault(pass);
+      if (res.canceled) return;
+      if (res.profiles) { profiles = res.profiles; renderProfiles(); }
+      $('vaultStatus').textContent = `✅ ${res.added} nouveau(x) serveur(s) importé(s) avec leurs mots de passe !`;
+    } catch (err) { $('vaultStatus').textContent = '⚠️ ' + (err.message || err); }
+  });
+
+  // 2. Modale Gestionnaire de Clés SSH (Ed25519 / RSA 4096 + ssh-copy-id)
+  let lastGeneratedPubKey = '';
+  $('btnOpenKeyManager').addEventListener('click', () => {
+    $('keyStatus').textContent = '';
+    $('keyManagerModal').classList.remove('hidden');
+  });
+  $('btnCloseKeyManager').addEventListener('click', () => $('keyManagerModal').classList.add('hidden'));
+
+  $('keyAlgoSelect').addEventListener('change', () => {
+    $('keyNameInput').value = $('keyAlgoSelect').value === 'rsa' ? 'id_rsa_macvise' : 'id_ed25519_macvise';
+  });
+
+  $('btnGenerateKey').addEventListener('click', async () => {
+    try {
+      const res = await api.generateSSHKey($('keyNameInput').value, $('keyAlgoSelect').value);
+      $('keyStatus').textContent = res.message;
+      if (res.success && res.publicKey) {
+        lastGeneratedPubKey = res.publicKey;
+        $('keyPubOut').textContent = res.publicKey;
+        $('keyResultWrap').classList.remove('hidden');
+        $('fKeyPath').value = res.privatePath;
+      }
+    } catch (err) { $('keyStatus').textContent = '⚠️ ' + (err.message || err); }
+  });
+
+  $('btnCopyPubKey').addEventListener('click', async () => {
+    if (!lastGeneratedPubKey) return;
+    try {
+      await navigator.clipboard.writeText(lastGeneratedPubKey);
+      $('keyStatus').textContent = '✅ Clé publique copiée dans le presse-papiers !';
+    } catch {}
+  });
+
+  $('btnInstallPubKey').addEventListener('click', async () => {
+    if (!lastGeneratedPubKey) return;
+    try {
+      await api.installPublicKey(lastGeneratedPubKey);
+      $('keyStatus').textContent = '✅ Clé installée dans ~/.ssh/authorized_keys sur le serveur !';
+    } catch (err) { $('keyStatus').textContent = '⚠️ ' + (err.message || err); }
+  });
+
+  // 3. Barre de Favoris de dossiers SFTP (Bookmarks)
+  function getActiveProfileObj() {
+    return profiles.find(p => p.id === selectedProfileId) || null;
+  }
+
+  function renderRemoteBookmarks() {
+    const bar = $('remoteBookmarksBar');
+    if (!bar) return;
+    const p = getActiveProfileObj();
+    const list = (p && Array.isArray(p.remoteBookmarks) && p.remoteBookmarks.length)
+      ? p.remoteBookmarks
+      : ['/', '/home', '/var/www'];
+
+    bar.innerHTML = '';
+    const pinBtn = document.createElement('button');
+    pinBtn.className = 'bm-chip pin';
+    pinBtn.textContent = list.includes(remotePath) ? '★ Épinglé' : '☆ Épingler';
+    pinBtn.title = 'Ajouter ce dossier aux favoris du serveur';
+    pinBtn.addEventListener('click', async () => {
+      if (!remotePath) return;
+      if (!list.includes(remotePath)) {
+        const next = [...list, remotePath];
+        if (p) {
+          profiles = await api.updateProfileBookmarks(p.id, next);
+        }
+        renderRemoteBookmarks();
+      }
+    });
+    bar.appendChild(pinBtn);
+
+    for (const bm of list) {
+      const chip = document.createElement('button');
+      chip.className = 'bm-chip' + (bm === remotePath ? ' active' : '');
+      const parts = bm.split('/').filter(Boolean);
+      chip.textContent = '📁 ' + (parts.length ? parts[parts.length - 1] : '/');
+      chip.title = bm + ' (clic droit pour retirer)';
+      chip.addEventListener('click', () => loadRemoteDir(bm));
+      chip.addEventListener('contextmenu', async (e) => {
+        e.preventDefault();
+        if (!p) return;
+        const next = list.filter(x => x !== bm);
+        profiles = await api.updateProfileBookmarks(p.id, next);
+        renderRemoteBookmarks();
+      });
+      bar.appendChild(chip);
+    }
+  }
+
+  const origRemoteInputObserver = new MutationObserver(() => renderRemoteBookmarks());
+  const remoteListEl = $('remoteFileList');
+  if (remoteListEl) origRemoteInputObserver.observe(remoteListEl, { childList: true });
+
+  // 4. Éditeur de Code Intégré avec Coloration Syntaxique + Ctrl+S
+  let codeEditorRemotePath = '';
+
+  function highlightCodeHTML(code) {
+    let html = escapeHtml(code);
+    html = html.replace(/(&quot;[^&]*?&quot;|'[^'\n]*?')/g, '<span class="hl-str">$1</span>');
+    html = html.replace(/(^|\s)(#[^\n]*)/g, '$1<span class="hl-cmt">$2</span>');
+    html = html.replace(/(\/\/[^\n]*)/g, '<span class="hl-cmt">$1</span>');
+    html = html.replace(/\b(function|return|if|else|for|while|const|let|var|class|import|export|async|await|try|catch|def|echo|true|false|null|RewriteEngine|RewriteCond|RewriteRule|Header|Options|server|location|proxy_pass)\b/g, '<span class="hl-kw">$1</span>');
+    html = html.replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="hl-num">$1</span>');
+    return html + '\n';
+  }
+
+  function syncCodeHighlight() {
+    const val = $('codeEditorInput').value;
+    $('codeEditorHighlight').innerHTML = highlightCodeHTML(val);
+    const lines = Math.max(1, val.split('\n').length);
+    $('codeEditorMeta').textContent = `${lines} lignes · ${val.length} caractères · UTF-8`;
+  }
+
+  $('codeEditorInput').addEventListener('input', syncCodeHighlight);
+  $('codeEditorInput').addEventListener('scroll', () => {
+    $('codeEditorHighlight').scrollTop = $('codeEditorInput').scrollTop;
+    $('codeEditorHighlight').scrollLeft = $('codeEditorInput').scrollLeft;
+  });
+
+  async function saveCodeEditor() {
+    if (!codeEditorRemotePath) return;
+    $('codeEditorStatus').textContent = 'Enregistrement…';
+    try {
+      await api.writeRemoteText(codeEditorRemotePath, $('codeEditorInput').value);
+      $('codeEditorStatus').textContent = '✅ Enregistré sur le serveur';
+      await loadRemoteDir(remotePath);
+    } catch (err) {
+      $('codeEditorStatus').textContent = '⚠️ ' + (err.message || err);
+    }
+  }
+
+  $('btnCodeEditorSave').addEventListener('click', saveCodeEditor);
+  $('btnCloseCodeEditor').addEventListener('click', () => $('codeEditorModal').classList.add('hidden'));
+  $('codeEditorInput').addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      saveCodeEditor();
+    }
+  });
+
+  $('btnRemoteCodeEdit').addEventListener('click', async () => {
+    if (!selectedRemote || selectedRemote.isDir) {
+      alert('Sélectionnez un fichier distant à éditer.');
+      return;
+    }
+    codeEditorRemotePath = selectedRemote.path;
+    $('codeEditorTitle').textContent = `💻 ${selectedRemote.name}`;
+    $('codeEditorPath').textContent = selectedRemote.path;
+    $('codeEditorStatus').textContent = 'Chargement…';
+    $('codeEditorInput').value = '';
+    $('codeEditorHighlight').innerHTML = '';
+    $('codeEditorModal').classList.remove('hidden');
+    try {
+      const res = await api.readRemoteText(selectedRemote.path);
+      $('codeEditorInput').value = res.content || '';
+      syncCodeHighlight();
+      $('codeEditorStatus').textContent = '';
+    } catch (err) {
+      $('codeEditorStatus').textContent = '⚠️ ' + (err.message || err);
+    }
+  });
+
+  // 5. Moniteur Serveur Temps Réel (HUD CPU / RAM / Disque / Uptime)
+  async function refreshServerHud() {
+    if ($('workspaceView').classList.contains('hidden')) return;
+    try {
+      const t = await api.fetchTelemetry();
+      if (!t) {
+        $('serverHudBar').classList.add('hidden');
+        return;
+      }
+      $('serverHudBar').classList.remove('hidden');
+      $('hudHost').textContent = t.hostname || 'serveur';
+      $('hudCpu').textContent = t.cpuLoad || '—';
+      $('hudRam').textContent = `${t.ramText} (${Math.round(t.ramPercent)}%)`;
+      $('hudDisk').textContent = `${t.diskText} (${Math.round(t.diskPercent)}%)`;
+      $('hudUptime').textContent = t.uptime ? `⏱ ${t.uptime}` : '';
+    } catch {}
+  }
+
+  $('btnHudRefresh').addEventListener('click', refreshServerHud);
+  setInterval(() => {
+    if (!$('workspaceView').classList.contains('hidden') && activeTab === 'terminal') {
+      refreshServerHud();
+    }
+  }, 10000);
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (btn.getAttribute('data-tab') === 'terminal') refreshServerHud();
+    });
+  });
+
   renderProfiles();
 })();

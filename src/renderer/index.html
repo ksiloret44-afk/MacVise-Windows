@@ -32,6 +32,8 @@
       <div id="profilesList" class="profiles-list"></div>
 
       <div class="side-footer-actions">
+        <button id="btnOpenKeyManager" class="side-action-btn" title="Générateur de clés SSH (Ed25519 / RSA)">🔑 Clés</button>
+        <button id="btnOpenVault" class="side-action-btn" title="Import FileZilla / SSH / Coffre .macvise">📦 Import</button>
         <button id="btnOpenWizard" class="side-action-btn" title="Relancer l'assistant">✨ Assistant</button>
         <button id="btnOpenSettingsLogin" class="side-action-btn" title="Réglages">⚙️ Réglages</button>
         <button id="btnCheckUpdateLogin" class="side-action-btn" title="Vérifier les mises à jour">⬇️ MAJ</button>
@@ -203,7 +205,8 @@
               <button id="btnRemoteRefresh" class="mini-btn" title="Actualiser">⟳</button>
               <button id="btnRemoteHidden" class="mini-btn" title="Afficher/masquer les fichiers cachés">👁</button>
               <button id="btnRemotePreview" class="mini-btn" title="Aperçu rapide du fichier">Aperçu</button>
-              <button id="btnRemoteEdit" class="mini-btn" title="Éditer localement avec auto-upload">✏️ Éditer</button>
+              <button id="btnRemoteCodeEdit" class="mini-btn" title="Éditeur de code intégré (coloration syntaxique + Ctrl+S)">💻 Code</button>
+              <button id="btnRemoteEdit" class="mini-btn" title="Éditer dans un éditeur externe (auto-upload)">✏️ Externe</button>
               <button id="btnRemoteMkdir" class="mini-btn" title="Nouveau dossier">+ Dossier</button>
               <button id="btnRemoteRename" class="mini-btn" title="Renommer">Renom.</button>
               <button id="btnRemoteDelete" class="mini-btn danger" title="Supprimer">Suppr.</button>
@@ -213,6 +216,7 @@
           <div class="path-bar">
             <input id="remotePathInput" type="text" />
           </div>
+          <div class="bookmarks-bar" id="remoteBookmarksBar"></div>
           <div class="table-head">
             <span>Nom</span>
             <span class="right">Taille</span>
@@ -261,8 +265,16 @@
       </div>
     </section>
 
-    <!-- Onglet Console SSH + Snippets -->
+    <!-- Onglet Console SSH + HUD Serveur + Snippets -->
     <section id="tab-terminal" class="tab-pane">
+      <div class="server-hud-bar" id="serverHudBar">
+        <span class="hud-pill"><span class="status-dot"></span><strong id="hudHost">—</strong></span>
+        <span class="hud-pill">⚡ Load: <strong id="hudCpu">—</strong></span>
+        <span class="hud-pill">🧠 RAM: <strong id="hudRam">—</strong></span>
+        <span class="hud-pill">💾 Disque: <strong id="hudDisk">—</strong></span>
+        <span class="hud-pill muted" id="hudUptime"></span>
+        <button id="btnHudRefresh" class="mini-btn" style="margin-left:auto" title="Actualiser le HUD serveur">⟳</button>
+      </div>
       <div class="terminal-split">
         <div id="terminalContainer" class="terminal-wrap"></div>
         <aside class="snippets-panel">
@@ -564,6 +576,91 @@
       <div class="form-actions">
         <button id="btnUpdLater" class="btn-secondary" type="button">Plus tard</button>
         <button id="btnUpdInstall" class="btn-primary" type="button">Télécharger &amp; Installer</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Import / Export Coffre .macvise, FileZilla & ~/.ssh/config -->
+  <div id="vaultModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>📦 Import / Export &amp; Coffre-fort (.macvise)</h3>
+        <button id="btnCloseVault" class="profile-del">✕</button>
+      </div>
+      <div class="form-grid" style="margin-top:12px">
+        <div class="section-box">
+          <div class="section-label">IMPORT 1-CLIC</div>
+          <div class="field-row">
+            <button id="btnImportFileZilla" class="btn-secondary grow" type="button">🦊 Importer FileZilla (sitemanager.xml)</button>
+            <button id="btnImportSSHConfig" class="btn-secondary grow" type="button">🖥️ Importer ~/.ssh/config</button>
+          </div>
+        </div>
+        <div class="section-box">
+          <div class="section-label">COFFRE-FORT CHIFFRÉ (.MACVISE — COMPATIBLE MAC ↔ WINDOWS)</div>
+          <div class="field">
+            <label>Mot de passe du coffre (AES-256-GCM)</label>
+            <input id="vaultPassInput" type="password" placeholder="Min. 4 caractères" />
+          </div>
+          <div class="field-row" style="margin-top:8px">
+            <button id="btnExportVault" class="btn-primary grow" type="button">🔐 Exporter (.macvise)</button>
+            <button id="btnImportVault" class="btn-secondary grow" type="button">🔓 Importer (.macvise)</button>
+          </div>
+        </div>
+        <div id="vaultStatus" class="muted"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Générateur de Clés SSH (Ed25519 / RSA 4096 + ssh-copy-id) -->
+  <div id="keyManagerModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>🔑 Gestionnaire de Clés SSH</h3>
+        <button id="btnCloseKeyManager" class="profile-del">✕</button>
+      </div>
+      <div class="form-grid" style="margin-top:12px">
+        <div class="field-row">
+          <select id="keyAlgoSelect" class="select-input" style="width:130px">
+            <option value="ed25519">Ed25519</option>
+            <option value="rsa">RSA 4096</option>
+          </select>
+          <input id="keyNameInput" type="text" value="id_ed25519_macvise" placeholder="Nom de la clé" class="grow" />
+          <button id="btnGenerateKey" class="btn-primary" type="button">Générer</button>
+        </div>
+        <div id="keyStatus" class="muted"></div>
+        <div id="keyResultWrap" class="hidden">
+          <label class="small-label">Clé publique (.pub) :</label>
+          <pre id="keyPubOut" class="preview-code" style="max-height:110px;margin-top:4px"></pre>
+          <div class="field-row" style="margin-top:8px">
+            <button id="btnCopyPubKey" class="btn-secondary" type="button">📋 Copier la clé publique</button>
+            <button id="btnInstallPubKey" class="btn-primary" type="button">🚀 Installer sur le serveur (ssh-copy-id)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modale Éditeur de Code Intégré (Coloration syntaxique + Ctrl+S) -->
+  <div id="codeEditorModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="width:min(900px,94vw);height:min(680px,90vh);display:flex;flex-direction:column">
+      <div class="modal-head">
+        <div>
+          <h3 id="codeEditorTitle">Éditeur de code</h3>
+          <div id="codeEditorPath" class="muted" style="font-size:11px"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="codeEditorStatus" class="muted" style="font-size:12px"></span>
+          <button id="btnCodeEditorSave" class="btn-primary" type="button">💾 Enregistrer (Ctrl+S)</button>
+          <button id="btnCloseCodeEditor" class="profile-del">✕</button>
+        </div>
+      </div>
+      <div class="code-editor-wrap">
+        <pre id="codeEditorHighlight" class="code-editor-hl" aria-hidden="true"></pre>
+        <textarea id="codeEditorInput" class="code-editor-ta" spellcheck="false"></textarea>
+      </div>
+      <div class="muted" style="font-size:11px;margin-top:6px;display:flex;justify-content:space-between">
+        <span id="codeEditorMeta">0 lignes · UTF-8</span>
+        <span>Ctrl+S pour enregistrer directement sur le serveur</span>
       </div>
     </div>
   </div>
