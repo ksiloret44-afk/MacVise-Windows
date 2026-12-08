@@ -534,6 +534,77 @@
     return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
 
+  let selectedLocalItems = [];
+  let selectedRemoteItems = [];
+
+  async function loadRemoteDir(p) {
+    remotePath = p || '/';
+    await refreshRemote();
+  }
+
+  function isArchiveName(name) {
+    const l = String(name || '').toLowerCase();
+    return l.endsWith('.zip') || l.endsWith('.tar.gz') || l.endsWith('.tgz') || l.endsWith('.tar') || l.endsWith('.tar.bz2') || l.endsWith('.tar.xz');
+  }
+
+  let activeCtxMenu = null;
+  function closeCtxMenu() {
+    if (activeCtxMenu) { activeCtxMenu.remove(); activeCtxMenu = null; }
+  }
+  document.addEventListener('click', closeCtxMenu);
+
+  function showFileCtxMenu(x, y, isRemote) {
+    closeCtxMenu();
+    const sel = isRemote ? selectedRemoteItems : selectedLocalItems;
+    if (!sel.length) return;
+    const menu = document.createElement('div');
+    menu.className = 'ctx-menu';
+    menu.style.left = Math.min(x, window.innerWidth - 230) + 'px';
+    menu.style.top = Math.min(y, window.innerHeight - 120) + 'px';
+
+    const btnZip = document.createElement('button');
+    btnZip.className = 'ctx-item';
+    btnZip.textContent = sel.length === 1 ? '📦 Compresser en .zip…' : `📦 Compresser ${sel.length} éléments en .zip…`;
+    btnZip.addEventListener('click', async () => {
+      closeCtxMenu();
+      const defName = sel.length === 1 ? `${sel[0].name}.zip` : 'archive.zip';
+      const archiveName = prompt("Nom de l'archive ZIP :", defName);
+      if (!archiveName || !archiveName.trim()) return;
+      try {
+        if (isRemote) {
+          await api.compressRemote(remotePath, sel, archiveName.trim());
+          await refreshRemote();
+        } else {
+          await api.compressLocal(localPath, sel.map(i => i.name), archiveName.trim());
+          await refreshLocal();
+        }
+      } catch (err) { alert(err.message || String(err)); }
+    });
+    menu.appendChild(btnZip);
+
+    if (sel.length === 1 && !sel[0].isDir && isArchiveName(sel[0].name)) {
+      const btnUnzip = document.createElement('button');
+      btnUnzip.className = 'ctx-item';
+      btnUnzip.textContent = '📂 Décompresser ici';
+      btnUnzip.addEventListener('click', async () => {
+        closeCtxMenu();
+        try {
+          if (isRemote) {
+            await api.extractRemote(remotePath, sel[0]);
+            await refreshRemote();
+          } else {
+            await api.extractLocal(localPath, sel[0].name);
+            await refreshLocal();
+          }
+        } catch (err) { alert(err.message || String(err)); }
+      });
+      menu.appendChild(btnUnzip);
+    }
+
+    document.body.appendChild(menu);
+    activeCtxMenu = menu;
+  }
+
   async function refreshLocal() {
     try {
       const res = await api.listLocal(localPath);
@@ -541,8 +612,9 @@
       localParent = res.parentPath;
       localItems = showLocalHidden ? res.items : res.items.filter(x => !x.name.startsWith('.'));
       selectedLocal = null;
+      selectedLocalItems = [];
       $('localPathInput').value = localPath;
-      renderFileList($('localFileList'), localItems, (item) => { selectedLocal = item; }, async (item) => {
+      renderFileList($('localFileList'), localItems, false, async (item) => {
         if (item.isDir) { localPath = item.path; await refreshLocal(); }
       });
     } catch {}
@@ -553,15 +625,16 @@
       const all = await api.listRemote(remotePath);
       remoteItems = showRemoteHidden ? all : all.filter(x => !x.name.startsWith('.'));
       selectedRemote = null;
+      selectedRemoteItems = [];
       $('remotePathInput').value = remotePath;
-      renderFileList($('remoteFileList'), remoteItems, (item) => { selectedRemote = item; }, async (item) => {
+      renderFileList($('remoteFileList'), remoteItems, true, async (item) => {
         if (item.isDir) { remotePath = item.path; await refreshRemote(); }
         else { await openRemotePreview(item); }
       });
     } catch {}
   }
 
-  function renderFileList(container, items, onSelect, onDblClick) {
+  function renderFileList(container, items, isRemote, onDblClick) {
     container.innerHTML = '';
     for (const item of items) {
       const row = document.createElement('div');
@@ -572,10 +645,33 @@
         <span class="file-size">${item.isDir ? '—' : formatSize(item.size)}</span>
         <span class="file-date">${formatDate(item.mtime)}</span>
       `;
-      row.addEventListener('click', () => {
-        container.querySelectorAll('.file-row').forEach(r => r.classList.remove('selected'));
-        row.classList.add('selected');
-        onSelect(item);
+      row.addEventListener('click', (e) => {
+        const list = isRemote ? selectedRemoteItems : selectedLocalItems;
+        if (e.ctrlKey || e.metaKey) {
+          const idx = list.findIndex(x => x.path === item.path);
+          if (idx >= 0) { list.splice(idx, 1); row.classList.remove('selected'); }
+          else { list.push(item); row.classList.add('selected'); }
+        } else {
+          container.querySelectorAll('.file-row').forEach(r => r.classList.remove('selected'));
+          row.classList.add('selected');
+          list.length = 0;
+          list.push(item);
+        }
+        if (isRemote) selectedRemote = list[list.length - 1] || null;
+        else selectedLocal = list[list.length - 1] || null;
+      });
+      row.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        const list = isRemote ? selectedRemoteItems : selectedLocalItems;
+        if (!list.some(x => x.path === item.path)) {
+          container.querySelectorAll('.file-row').forEach(r => r.classList.remove('selected'));
+          row.classList.add('selected');
+          list.length = 0;
+          list.push(item);
+          if (isRemote) selectedRemote = item;
+          else selectedLocal = item;
+        }
+        showFileCtxMenu(e.clientX, e.clientY, isRemote);
       });
       row.addEventListener('dblclick', () => onDblClick(item));
       container.appendChild(row);

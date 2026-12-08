@@ -1,6 +1,6 @@
 {
   "name": "macvise-windows",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "MacVise pour Windows — Client SSH, SFTP double panneau, Terminal, Tunnels & Chat d'équipe chiffré",
   "main": "src/main.js",
   "author": "MacVise",

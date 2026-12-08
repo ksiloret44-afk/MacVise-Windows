@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('macvise', {
   getHomeDir: () => ipcRenderer.invoke('local:home'),
   listLocal: (dirPath) => ipcRenderer.invoke('local:list', dirPath),
   mkdirLocal: (dirPath) => ipcRenderer.invoke('local:mkdir', dirPath),
+  compressLocal: (dir, names, archiveName) => ipcRenderer.invoke('local:compress', { dir, names, archiveName }),
+  extractLocal: (dir, fileName) => ipcRenderer.invoke('local:extract', { dir, fileName }),
 
   connect: (profile) => ipcRenderer.invoke('ssh:connect', profile),
   disconnect: () => ipcRenderer.invoke('ssh:disconnect'),
@@ -37,6 +39,8 @@ contextBridge.exposeInMainWorld('macvise', {
   editRemote: (remotePath) => ipcRenderer.invoke('sftp:edit', remotePath),
   readRemoteText: (remotePath) => ipcRenderer.invoke('sftp:readText', remotePath),
   writeRemoteText: (remotePath, content) => ipcRenderer.invoke('sftp:writeText', { remotePath, content }),
+  compressRemote: (remoteDir, items, archiveName) => ipcRenderer.invoke('sftp:compress', { remoteDir, items, archiveName }),
+  extractRemote: (remoteDir, item) => ipcRenderer.invoke('sftp:extract', { remoteDir, item }),
   fetchTelemetry: () => ipcRenderer.invoke('ssh:telemetry'),
   syncFolders: (opts) => ipcRenderer.invoke('sftp:sync', opts),
   execQuick: (cwd, command) => ipcRenderer.invoke('ssh:execQuick', { cwd, command }),

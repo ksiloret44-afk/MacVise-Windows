@@ -5,7 +5,7 @@ const path = require('path');
 const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const { MacViseStore } = require('./store');
 const { SSHManager } = require('./ssh-manager');
@@ -216,6 +216,16 @@ function registerIPC() {
   });
 
   ipcMain.handle('local:mkdir', (_e, dirPath) => { fs.mkdirSync(dirPath, { recursive: true }); return true; });
+  ipcMain.handle('local:compress', (_e, { dir, names, archiveName }) => {
+    let clean = String(archiveName || 'archive.zip').trim().replace(/[\\/:"*?<>|]/g, '');
+    if (!clean.toLowerCase().endsWith('.zip')) clean += '.zip';
+    execFileSync('tar', ['-a', '-cf', clean, ...names], { cwd: dir, stdio: 'pipe', windowsHide: true });
+    return true;
+  });
+  ipcMain.handle('local:extract', (_e, { dir, fileName }) => {
+    execFileSync('tar', ['-xf', fileName], { cwd: dir, stdio: 'pipe', windowsHide: true });
+    return true;
+  });
 
   // SSH / SFTP / Terminal / Tunnels / Sync / Chat
   ipcMain.handle('ssh:connect', (_e, profile) => ssh.connect(profile));
@@ -230,6 +240,8 @@ function registerIPC() {
   ipcMain.handle('sftp:edit', (_e, remotePath) => ssh.editRemoteFile(remotePath));
   ipcMain.handle('sftp:readText', (_e, remotePath) => ssh.readRemoteTextFile(remotePath));
   ipcMain.handle('sftp:writeText', (_e, { remotePath, content }) => ssh.writeRemoteTextFile(remotePath, content));
+  ipcMain.handle('sftp:compress', (_e, { remoteDir, items, archiveName }) => ssh.compressRemote(remoteDir, items, archiveName));
+  ipcMain.handle('sftp:extract', (_e, { remoteDir, item }) => ssh.extractRemote(remoteDir, item));
   ipcMain.handle('ssh:telemetry', () => ssh.fetchServerTelemetry());
   ipcMain.handle('sftp:sync', (_e, opts) => ssh.syncFolders(opts));
   ipcMain.handle('ssh:execQuick', (_e, { cwd, command }) => {

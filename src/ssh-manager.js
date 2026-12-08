@@ -5,6 +5,7 @@ const path = require('path');
 const net = require('net');
 const os = require('os');
 const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 const { shell } = require('electron');
 const { Client } = require('ssh2');
 const ftp = require('basic-ftp');
@@ -989,6 +990,90 @@ class SSHManager {
     await this.execCommand(cmd);
     this.log('SSH', 'Clé publique installée dans ~/.ssh/authorized_keys');
     return { success: true };
+  }
+
+  async compressRemote(remoteDir, items, archiveName) {
+    if (!this.isConnected()) throw new Error('Non connecté');
+    if (!Array.isArray(items) || !items.length) throw new Error('Aucun élément sélectionné.');
+    let cleanName = String(archiveName || 'archive.zip').trim();
+    if (!cleanName.toLowerCase().endsWith('.zip')) cleanName += '.zip';
+    if (!isSafeFileName(cleanName)) throw new Error("Nom d'archive invalide.");
+
+    const sq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+    const dir = remoteDir || '/';
+
+    // 1. Essai SSH direct côté serveur
+    if (!this.isFTP() && this.conn) {
+      try {
+        const names = items.map(i => sq(i.name)).join(' ');
+        const py = `python3 -c 'import os,sys,zipfile; zf=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED);\nfor x in sys.argv[2:]:\n if os.path.isdir(x):\n  for r,_,fs in os.walk(x):\n   for f in fs: zf.write(os.path.join(r,f))\n elif os.path.exists(x): zf.write(x)\nzf.close()'`;
+        const cmd = `cd ${sq(dir)} && (zip -r ${sq(cleanName)} ${names} >/dev/null 2>&1 || ${py} ${sq(cleanName)} ${names})`;
+        const res = await this.execCommand(cmd);
+        if (res.code === 0) {
+          this.log('ARCHIVE', `✅ ${cleanName} créé directement sur le serveur.`);
+          return { success: true };
+        }
+      } catch {}
+    }
+
+    // 2. Contournement auto FTP / FTPS / SFTP-only : téléchargement temp → zip local → ré-upload
+    this.log('ARCHIVE', `Mode FTP/SFTP-only : création de ${cleanName} via dossier temporaire…`);
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'macvise_zip_'));
+    try {
+      for (const it of items) {
+        await this.downloadPathRecursive(it.path, Boolean(it.isDir), workDir);
+      }
+      execFileSync('tar', ['-a', '-cf', cleanName, ...items.map(i => i.name)], { cwd: workDir, stdio: 'pipe', windowsHide: true });
+      await this.uploadPathRecursive(path.join(workDir, cleanName), dir);
+      this.log('ARCHIVE', `✅ ${cleanName} créé et envoyé sur le serveur.`);
+      return { success: true };
+    } finally {
+      try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+    }
+  }
+
+  async extractRemote(remoteDir, item) {
+    if (!this.isConnected()) throw new Error('Non connecté');
+    if (!item || !item.name) throw new Error('Archive invalide.');
+    const lower = item.name.toLowerCase();
+    const isZip = lower.endsWith('.zip');
+    const isTar = lower.endsWith('.tar.gz') || lower.endsWith('.tgz') || lower.endsWith('.tar') || lower.endsWith('.tar.bz2') || lower.endsWith('.tar.xz');
+    if (!isZip && !isTar) throw new Error("Format d'archive non supporté.");
+
+    const sq = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+    const dir = remoteDir || '/';
+
+    // 1. Essai SSH direct côté serveur
+    if (!this.isFTP() && this.conn) {
+      try {
+        const extractCmd = isZip
+          ? `(unzip -o ${sq(item.name)} >/dev/null 2>&1 || python3 -m zipfile -e ${sq(item.name)} .)`
+          : `tar -xf ${sq(item.name)}`;
+        const res = await this.execCommand(`cd ${sq(dir)} && ${extractCmd}`);
+        if (res.code === 0) {
+          this.log('ARCHIVE', `✅ ${item.name} décompressé directement sur le serveur.`);
+          return { success: true };
+        }
+      } catch {}
+    }
+
+    // 2. Contournement auto FTP / FTPS / SFTP-only : téléchargement temp → extraction locale → ré-upload
+    this.log('ARCHIVE', `Mode FTP/SFTP-only : décompression de ${item.name} via dossier temporaire…`);
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'macvise_unzip_'));
+    const outDir = path.join(workDir, 'extracted');
+    fs.mkdirSync(outDir, { recursive: true });
+    try {
+      await this.downloadPathRecursive(item.path, false, workDir);
+      execFileSync('tar', ['-xf', path.join(workDir, item.name), '-C', outDir], { stdio: 'pipe', windowsHide: true });
+      const entries = fs.readdirSync(outDir).filter(e => e !== '__MACOSX' && isSafeFileName(e));
+      for (const entry of entries) {
+        await this.uploadPathRecursive(path.join(outDir, entry), dir);
+      }
+      this.log('ARCHIVE', `✅ ${item.name} décompressé et envoyé sur le serveur.`);
+      return { success: true };
+    } finally {
+      try { fs.rmSync(workDir, { recursive: true, force: true }); } catch {}
+    }
   }
 }
 

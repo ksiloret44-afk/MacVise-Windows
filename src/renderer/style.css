@@ -550,3 +550,29 @@ input:focus, .select-input:focus { border-color: var(--accent); box-shadow: 0 0 
 .hl-num { color: #ffbf6b; }
 .hl-cmt { color: #7e889b; }
 .hl-tag { color: #6bd1ff; }
+
+/* v1.0.8 : Menu contextuel clic droit (ZIP / Décompresser) */
+.ctx-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 210px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px;
+  box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ctx-item {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ctx-item:hover { background: var(--accent); color: #fff; }
