@@ -636,6 +636,29 @@ class SSHManager {
     });
   }
 
+  async deleteRemoteDirSFTPRecursive(remotePath, depth = 0) {
+    if (depth > 20) throw new Error('Profondeur maximale atteinte');
+    const entries = await new Promise((resolve, reject) => {
+      this.sftp.readdir(remotePath, (err, list) => (err ? reject(err) : resolve(list || [])));
+    });
+    for (const entry of entries) {
+      if (entry.filename === '.' || entry.filename === '..') continue;
+      const childPath = remotePath.endsWith('/') ? `${remotePath}${entry.filename}` : `${remotePath}/${entry.filename}`;
+      const isSubDir = Boolean(entry.attrs && (entry.attrs.mode & 0o40000));
+      if (isSubDir) {
+        await this.deleteRemoteDirSFTPRecursive(childPath, depth + 1);
+      } else {
+        await new Promise((resolve, reject) => {
+          this.sftp.unlink(childPath, (err) => (err ? reject(err) : resolve()));
+        });
+      }
+    }
+    await new Promise((resolve, reject) => {
+      this.sftp.rmdir(remotePath, (err) => (err ? reject(err) : resolve()));
+    });
+    return true;
+  }
+
   deleteRemote(remotePath, isDir) {
     if (this.ftpClient) {
       return (isDir ? this.ftpClient.removeDir(remotePath) : this.ftpClient.remove(remotePath)).then(() => true);
@@ -645,7 +668,7 @@ class SSHManager {
       if (isDir) {
         this.execCommand(`rm -rf '${String(remotePath).replace(/'/g, "'\\''")}'`)
           .then(() => resolve(true))
-          .catch(reject);
+          .catch(() => this.deleteRemoteDirSFTPRecursive(remotePath).then(resolve, reject));
       } else {
         this.sftp.unlink(remotePath, (err) => (err ? reject(err) : resolve(true)));
       }
