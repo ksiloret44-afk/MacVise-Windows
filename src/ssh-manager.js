@@ -523,7 +523,11 @@ class SSHManager {
     const localFile = path.join(editDir, baseName);
 
     await this.downloadFile(remotePath, localFile, crypto.randomUUID());
-    await shell.openPath(localFile);
+    const resolvedLocal = path.resolve(localFile);
+    if (resolvedLocal.includes('\0') || !resolvedLocal.startsWith(path.resolve(os.tmpdir()) + path.sep)) {
+      throw new Error('Chemin de fichier temporaire invalide.');
+    }
+    await shell.openPath(resolvedLocal);
 
     let debounceTimer = null;
     const watcher = fs.watch(localFile, () => {

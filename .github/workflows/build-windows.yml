@@ -16,10 +16,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Install dependencies
         run: npm install
@@ -46,8 +46,9 @@ jobs:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
           name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
           body: |
-            ### Nouveautés
-            - Parité complète des fonctionnalités bonus et Easter Eggs entre **MacVise macOS** et **MacVise Windows** (6/6).
+            ### Sécurité & correctifs
+            - Mise à jour sécurité **`basic-ftp` 6.2.6** (correctifs CVE-2026-27699, CVE-2026-39983, CVE-2026-102990, CVE-2026-44240), **`ssh2` 1.17.0** et **Electron 45.7.0**.
+            - Validation stricte du chemin temporaire avant ouverture locale (`shell.openPath`) et correctif de correspondance SHA-256 par fichier dans l'auto-updater.
 
             ---
             - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`

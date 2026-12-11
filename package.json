@@ -1,6 +1,6 @@
 {
   "name": "macvise-windows",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "MacVise pour Windows — Client SSH, SFTP double panneau, Terminal, Tunnels & Chat d'équipe chiffré",
   "main": "src/main.js",
   "author": "MacVise",
@@ -10,14 +10,14 @@
     "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
-    "basic-ftp": "^5.0.5",
-    "ssh2": "^1.16.0",
+    "basic-ftp": "^6.2.6",
+    "ssh2": "^1.17.0",
     "xterm": "^5.3.0",
     "xterm-addon-fit": "^0.8.0"
   },
   "devDependencies": {
-    "electron": "^31.7.7",
-    "electron-builder": "^24.13.3"
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.macvise.windows",
