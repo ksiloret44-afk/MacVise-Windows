@@ -27,7 +27,7 @@ jobs:
       - name: Build Windows Installer & Portable (.exe)
         run: npm run dist
 
-      - name: Compute SHA-256 checksums
+      - name: Compute SHA-256 checksums & dynamic changelog
         id: sha
         shell: pwsh
         run: |
@@ -35,20 +35,23 @@ jobs:
           $portable = Get-ChildItem dist\MacVise-*-Windows-Portable.exe | Select-Object -First 1
           $shaSetup = (Get-FileHash $setup.FullName -Algorithm SHA256).Hash.ToLower()
           $shaPort = (Get-FileHash $portable.FullName -Algorithm SHA256).Hash.ToLower()
+          $notes = (git log -1 --pretty=%B).Trim()
           "setup_name=$($setup.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "portable_name=$($portable.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "sha_setup=$shaSetup" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "sha_portable=$shaPort" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "notes<<EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "- $notes" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "EOF" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}
-          name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.0' }}"
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.10' }}
+          name: "MacVise pour Windows ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.0.10' }}"
           body: |
-            ### Sécurité & correctifs
-            - Mise à jour sécurité **`basic-ftp` 6.2.6** (correctifs CVE-2026-27699, CVE-2026-39983, CVE-2026-102990, CVE-2026-44240), **`ssh2` 1.17.0** et **Electron 45.7.0**.
-            - Validation stricte du chemin temporaire avant ouverture locale (`shell.openPath`) et correctif de correspondance SHA-256 par fichier dans l'auto-updater.
+            ### Nouveautés & correctifs
+            ${{ steps.sha.outputs.notes }}
 
             ---
             - `${{ steps.sha.outputs.setup_name }}` — `SHA256: ${{ steps.sha.outputs.sha_setup }}`
