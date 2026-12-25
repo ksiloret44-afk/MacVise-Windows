@@ -1,8 +1,11 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('macvise', {
+  getFilePath: (file) => {
+    try { return webUtils.getPathForFile(file); } catch { return (file && file.path) || ''; }
+  },
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (partial) => ipcRenderer.invoke('settings:save', partial),
@@ -55,6 +58,9 @@ contextBridge.exposeInMainWorld('macvise', {
 
   sendChat: (payload) => ipcRenderer.invoke('chat:send', payload),
   createRoom: (payload) => ipcRenderer.invoke('chat:createRoom', payload),
+  setChatEnabled: (enabled) => ipcRenderer.invoke('chat:setEnabled', enabled),
+  listKnownHosts: () => ipcRenderer.invoke('knownHosts:list'),
+  deleteKnownHost: (hostKey) => ipcRenderer.invoke('knownHosts:delete', hostKey),
 
   on: (channel, handler) => {
     const allowed = ['term:data', 'chat:update', 'transfer:progress', 'ssh:disconnected', 'ssh:error', 'edit:saved', 'update:progress', 'log:entry'];

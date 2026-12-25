@@ -21,12 +21,20 @@ class MacViseStore {
       if (!fs.existsSync(file)) return fallback;
       return JSON.parse(fs.readFileSync(file, 'utf8'));
     } catch {
+      try {
+        if (fs.existsSync(file)) {
+          const bak = `${file}.corrupt-${Date.now()}`;
+          if (!fs.existsSync(bak)) fs.copyFileSync(file, bak);
+        }
+      } catch {}
       return fallback;
     }
   }
 
   _writeJSON(file, data) {
-    fs.writeFileSync(file, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmp, file);
   }
 
   encryptSecret(plain) {
@@ -56,6 +64,7 @@ class MacViseStore {
       secretThemesUnlocked: false,
       hasCompletedOnboarding: false,
       autoUpdateEnabled: true,
+      chatEnabled: false,
       concurrency: 2,
       conflictPolicy: 'overwrite',
       chatNickname: os.userInfo().username || 'Utilisateur',
@@ -109,7 +118,14 @@ class MacViseStore {
     const id = profile.id || crypto.randomUUID();
     const existing = list.find(p => p.id === id);
 
-    let encryptedPassword = existing ? (existing.encryptedPassword || '') : '';
+    const newHost = (profile.host || '').trim();
+    const newPort = Number(profile.port) || 22;
+    const newUser = (profile.username || '').trim();
+    const targetChanged = Boolean(
+      existing && (existing.host !== newHost || Number(existing.port) !== newPort || existing.username !== newUser)
+    );
+
+    let encryptedPassword = (existing && !targetChanged) ? (existing.encryptedPassword || '') : '';
     if (profile.rememberPassword) {
       if (typeof profile.password === 'string' && profile.password.length > 0) {
         encryptedPassword = this.encryptSecret(profile.password);
@@ -162,8 +178,8 @@ class MacViseStore {
 
   // Export / Import Coffre-fort Chiffré (.macvise — 100% compatible macOS ↔ Windows)
   exportEncryptedVault(passphrase) {
-    if (!passphrase || passphrase.length < 4) {
-      throw new Error('Le mot de passe doit contenir au moins 4 caractères.');
+    if (!passphrase || passphrase.length < 12) {
+      throw new Error('Le mot de passe du coffre doit contenir au moins 12 caractères.');
     }
     const list = this._readJSON(this.profilesFile, []);
     const entries = list.map(p => ({
@@ -187,7 +203,7 @@ class MacViseStore {
     });
 
     const salt = crypto.randomBytes(16);
-    const iterations = 100000;
+    const iterations = 600000;
     const key = crypto.pbkdf2Sync(passphrase, salt, iterations, 32, 'sha256');
     const nonce = crypto.randomBytes(12);
     const cipher = crypto.createCipheriv('aes-256-gcm', key, nonce);
@@ -405,6 +421,17 @@ class MacViseStore {
     const map = this._readJSON(this.knownHostsFile, {});
     map[hostKey] = { fingerprint, firstSeen: new Date().toISOString() };
     this._writeJSON(this.knownHostsFile, map);
+  }
+
+  listKnownHosts() {
+    return this._readJSON(this.knownHostsFile, {});
+  }
+
+  deleteKnownHost(hostKey) {
+    const map = this._readJSON(this.knownHostsFile, {});
+    delete map[hostKey];
+    this._writeJSON(this.knownHostsFile, map);
+    return map;
   }
 }
 
